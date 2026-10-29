@@ -22,8 +22,11 @@ class ResetUserPassword implements ResetsUserPasswords
             'password' => $this->passwordRules(),
         ])->validate();
 
+        // A reset link proves the user owns the address, so it also completes a pending invitation.
         $user->forceFill([
             'password' => $input['password'],
+            'activated_at' => $user->activated_at ?? now(),
+            'email_verified_at' => $user->email_verified_at ?? now(),
         ])->save();
     }
 }

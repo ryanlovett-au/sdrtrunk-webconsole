@@ -127,7 +127,7 @@ Instance (one sdrtrunk installation)
 
 | Table | Key columns |
 |---|---|
-| `users` | starter kit columns, `role`, `disabled_at` |
+| `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
 | `instances` | `id` (uuid7), `name`, `token_hash`, `decode_mode` (`subscribed` / `all`), `status` (online / offline), `last_seen_at`, `sdrtrunk_version`, `playlist_name` |
 | `talkgroups` | `id` (uuid7), `instance_id`, `alias_uuid`, `alias_list`, `name`, `protocol`, `color`, `icon`, `alias_group`, `identifiers` (JSON: talkgroups and ranges as sdrtrunk reports them), `always_decode`, `removed_at` |
 | `console_layouts` | `id`, `user_id`, `name`, `document` (JSON), `schema_version`, `updated_at` |

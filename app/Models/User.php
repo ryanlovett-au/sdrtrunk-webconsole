@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -19,7 +20,10 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property int $id
  * @property string $name
  * @property string $email
+ * @property Role $role
  * @property Carbon|null $email_verified_at
+ * @property Carbon|null $activated_at
+ * @property Carbon|null $disabled_at
  * @property string $password
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
@@ -44,8 +48,61 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         return [
             'email_verified_at' => 'datetime',
+            'activated_at' => 'datetime',
+            'disabled_at' => 'datetime',
             'password' => 'hashed',
+            'role' => Role::class,
         ];
+    }
+
+    /**
+     * Indicates if the user is an administrator.
+     */
+    public function isAdmin(): bool
+    {
+        return $this->role === Role::Admin;
+    }
+
+    /**
+     * Indicates if the user has not yet accepted their invitation.
+     */
+    public function isPending(): bool
+    {
+        return $this->activated_at === null;
+    }
+
+    /**
+     * Indicates if an administrator has disabled the user.
+     */
+    public function isDisabled(): bool
+    {
+        return $this->disabled_at !== null;
+    }
+
+    /**
+     * Indicates if the user may sign in: invitation accepted and not disabled.
+     */
+    public function canSignIn(): bool
+    {
+        return ! $this->isPending() && ! $this->isDisabled();
+    }
+
+    /**
+     * Indicates if the user is the only administrator who can still sign in, so must keep the admin role and must
+     * not be disabled.
+     */
+    public function isLastActiveAdmin(): bool
+    {
+        if (! $this->isAdmin() || ! $this->canSignIn()) {
+            return false;
+        }
+
+        return ! static::query()
+            ->where('role', Role::Admin)
+            ->whereNotNull('activated_at')
+            ->whereNull('disabled_at')
+            ->whereKeyNot($this->getKey())
+            ->exists();
     }
 
     /**
