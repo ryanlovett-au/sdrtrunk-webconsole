@@ -26,11 +26,28 @@ Start from `.env.example` and set at least:
 | `CACHE_STORE` | `redis` |
 | `QUEUE_CONNECTION` | `redis` |
 | `REDIS_CLIENT` | `phpredis` |
-| `MAIL_MAILER` and its settings | a real mail service; invitations are sent by email |
-| `MAIL_FROM_ADDRESS` | an address the mail service may send from |
+| `MAIL_MAILER` | `resend` |
+| `RESEND_API_KEY` | a sending-access API key from the Resend dashboard |
+| `MAIL_FROM_ADDRESS` | an address on a domain verified in Resend, e.g. `noreply@<your domain>` |
+
+`APP_URL` must be the exact public `https://` address: passkeys are bound to its host name, and links in invitation
+and password-reset emails are built from it.
 
 In production the app requires strong passwords (12+ characters, mixed case, numbers, symbols, not found in known
 breaches). See `AppServiceProvider::configureDefaults()`.
+
+## Mail
+
+Invitations and password resets are the only mail the app sends, through [Resend](https://resend.com) using the
+`resend/resend-laravel` package. In Resend, add and verify the sending domain (it gives you the DNS records to add),
+then create an API key with sending access. To check delivery after deploying:
+
+```bash
+php artisan tinker --execute="Mail::raw('Test from SDRTrunk Web Console', fn (\$m) => \$m->to('you@example.com')->subject('Mail test'));"
+```
+
+The package's webhook route is turned off (`RESEND_ROUTES` defaults to `false` in `config/resend.php`); nothing in
+the app consumes delivery events.
 
 ## Deploy script
 
