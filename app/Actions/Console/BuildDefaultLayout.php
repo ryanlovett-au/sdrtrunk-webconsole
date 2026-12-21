@@ -12,7 +12,7 @@ class BuildDefaultLayout
      * A layout with a card for every talkgroup. The groups of an imported desktop console come first, in their own
      * order. The other talkgroups are grouped as the aliases are in sdrtrunk.
      *
-     * Used until operators can make their own layouts.
+     * What operators see until they save a layout of their own.
      *
      * @return array{groups: array<int, array{id: string, name: string, cards: array<int, array{talkgroup: array<string, mixed>}>}>}
      */
@@ -79,12 +79,7 @@ class BuildDefaultLayout
         return [
             'id' => $id,
             'name' => $severalInstances ? "{$name} – {$instance?->name}" : $name,
-            'cards' => $talkgroups->map(fn (Talkgroup $talkgroup): array => ['talkgroup' => [
-                'id' => $talkgroup->id,
-                'name' => $talkgroup->name,
-                'numbers' => $talkgroup->numbers,
-                'color' => $talkgroup->color,
-            ]])->values()->all(),
+            'cards' => $talkgroups->map(fn (Talkgroup $talkgroup): array => ['talkgroup' => $talkgroup->forConsole()])->values()->all(),
         ];
     }
 }

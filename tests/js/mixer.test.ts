@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { MAXIMUM_SAMPLES, Mixer, PREBUFFER_SAMPLES, REBUFFER_SAMPLES, SAMPLE_RATE } from '../../resources/js/console/mixer';
+import { MAXIMUM_SAMPLES, Mixer, PREBUFFER_SAMPLES, SAMPLE_RATE } from '../../resources/js/console/mixer';
 
 const BLOCK = 128;
 
@@ -21,6 +21,12 @@ function play(mixer: Mixer, samples: number): { left: number[]; right: number[] 
     return result;
 }
 
+/** 5 ms, in which the sound fades in or out */
+const FADE = 0.005 * SAMPLE_RATE;
+
+/** The biggest step from one sample to the next. A click is a big one. */
+const roughest = (samples: number[]) => loudest(samples.slice(1).map((sample, i) => sample - samples[i]));
+
 const loudest = (samples: number[]) => samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
 
 describe('Mixer', () => {
@@ -31,7 +37,9 @@ describe('Mixer', () => {
         expect(loudest(play(mixer, 1000).left)).toBe(0);
 
         mixer.add(1, constant(0.5, 1));
-        expect(play(mixer, BLOCK).left).toEqual(Array(BLOCK).fill(0.5));
+        const { left } = play(mixer, 1024);
+        expect(left[0]).toBeGreaterThan(0);
+        expect(left.slice(FADE)).toEqual(Array(left.length - FADE).fill(0.5));
     });
 
     it('plays a call that is shorter than that when it has ended, all of it', () => {
@@ -45,33 +53,56 @@ describe('Mixer', () => {
         expect(mixer.size).toBe(0);
     });
 
-    it('plays without a gap while audio arrives in bursts, as sdrtrunk sends it', () => {
+    it('plays P25 without a gap: blocks of 180 ms, in bursts that sometimes arrive late', () => {
         const mixer = new Mixer();
         mixer.setGains(1, { left: 1, right: 1 });
         const output: number[] = [];
-        const burst = 0.34 * SAMPLE_RATE;
+        let sent = 0;
 
-        for (let i = 0; i < 20; i++) {
-            for (let j = 0; j < 17; j++) {
+        for (let i = 1; i <= 30; i++) {
+            output.push(...play(mixer, (i % 5 === 0 ? 0.54 : i % 5 === 1 ? 0.14 : 0.34) * SAMPLE_RATE).left);
+
+            for (const available = Math.floor((i * 340) / 180) * 9; sent < available; sent++) {
                 mixer.add(1, constant(0.5, PACKET));
             }
-            output.push(...play(mixer, burst).left);
         }
 
         const start = output.findIndex((sample) => sample !== 0);
-        expect(output.slice(start).every((sample) => sample === 0.5)).toBe(true);
+        expect(start).toBeGreaterThan(0);
+        expect(output.slice(start + FADE).every((sample) => sample === 0.5)).toBe(true);
+        expect(mixer.takeLevels()[0][2]).toBe(0);
     });
 
-    it('collects audio again after running dry', () => {
+    it('fades out when it runs dry, collects audio again, and counts the gap', () => {
         const mixer = new Mixer();
         mixer.setGains(1, { left: 1, right: 1 });
         mixer.add(1, constant(0.5, PREBUFFER_SAMPLES));
-        play(mixer, PREBUFFER_SAMPLES + BLOCK);
+        const output = play(mixer, PREBUFFER_SAMPLES + 1000).left;
 
-        mixer.add(1, constant(0.5, REBUFFER_SAMPLES - BLOCK));
+        mixer.add(1, constant(0.5, PREBUFFER_SAMPLES - BLOCK));
         expect(loudest(play(mixer, BLOCK).left)).toBe(0);
+        expect(mixer.takeLevels()[0][2]).toBe(0);
         mixer.add(1, constant(0.5, BLOCK));
-        expect(loudest(play(mixer, BLOCK).left)).toBe(0.5);
+        output.push(...play(mixer, 1024).left);
+
+        expect(output.at(-1)).toBe(0.5);
+        expect(roughest(output)).toBeLessThan(0.01);
+        expect(mixer.takeLevels()[0][2]).toBe(1);
+    });
+
+    it('does not count the end of a call as a gap', () => {
+        const mixer = new Mixer();
+        mixer.setGains(1, { left: 1, right: 1 });
+        mixer.add(1, constant(0.5, PREBUFFER_SAMPLES));
+        const output = play(mixer, PREBUFFER_SAMPLES + BLOCK).left;
+        mixer.add(1, constant(0.5, 1000));
+        mixer.end(1);
+        output.push(...play(mixer, 512).left);
+
+        expect(mixer.takeLevels()[0][2]).toBe(0);
+        output.push(...play(mixer, 1000).left);
+        expect(mixer.size).toBe(0);
+        expect(roughest(output)).toBeLessThan(0.01);
     });
 
     it('skips ahead when it has fallen behind', () => {
@@ -84,7 +115,7 @@ describe('Mixer', () => {
         }
 
         const last = MAXIMUM_SAMPLES / PACKET;
-        expect(play(mixer, BLOCK).left[0]).toBeCloseTo((last + 1 - PREBUFFER_SAMPLES / PACKET) / 1000, 5);
+        expect(play(mixer, FADE + BLOCK).left[FADE]).toBeCloseTo((last + 1 - PREBUFFER_SAMPLES / PACKET) / 1000, 5);
     });
 
     it('sends each call to its side and adds up those on the same side', () => {
@@ -96,16 +127,16 @@ describe('Mixer', () => {
             mixer.add(Number(id), constant(0.2, PREBUFFER_SAMPLES));
         }
 
-        const { left, right } = play(mixer, BLOCK);
-        expect(left[0]).toBeCloseTo(0.3, 5);
-        expect(right[0]).toBeCloseTo(0.2, 5);
+        const { left, right } = play(mixer, 512);
+        expect(left.at(-1)).toBeCloseTo(0.3, 5);
+        expect(right.at(-1)).toBeCloseTo(0.2, 5);
     });
 
     it('changes volume gradually', () => {
         const mixer = new Mixer();
         mixer.setGains(1, { left: 1, right: 1 });
         mixer.add(1, constant(0.5, PREBUFFER_SAMPLES));
-        play(mixer, BLOCK);
+        play(mixer, 512);
         mixer.setGains(1, { left: 0, right: 1 });
 
         const { left, right } = play(mixer, 512);
@@ -130,10 +161,10 @@ describe('Mixer', () => {
         const mixer = new Mixer();
         mixer.setGains(1, { left: 0.1, right: 0 });
         mixer.add(1, constant(0.5, PREBUFFER_SAMPLES));
-        play(mixer, BLOCK);
+        play(mixer, 512);
 
-        expect(mixer.takeLevels()).toEqual([[1, 0.5]]);
-        expect(mixer.takeLevels()).toEqual([[1, 0]]);
+        expect(mixer.takeLevels()).toEqual([[1, 0.5, 0]]);
+        expect(mixer.takeLevels()).toEqual([[1, 0, 0]]);
     });
 
     it('forgets a call whose end was never heard, and audio of unknown calls', () => {

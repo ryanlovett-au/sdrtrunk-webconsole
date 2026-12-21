@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ConsoleController;
+use App\Http\Controllers\ConsoleLayoutController;
 use App\Livewire\Admin\ImportConfiguration;
 use App\Livewire\Admin\Instances;
 use App\Livewire\Admin\Talkgroups;
@@ -17,7 +18,14 @@ Route::livewire('invitation/{token}', AcceptInvitation::class)
 Route::middleware(['auth', 'verified'])->group(function () {
     // Where people land after signing in. The path /console itself belongs to the relay.
     Route::get('dashboard', [ConsoleController::class, 'show'])->name('dashboard');
-    Route::get('console/layout', [ConsoleController::class, 'layout'])->name('console.layout');
+    Route::controller(ConsoleLayoutController::class)->prefix('console')->name('console.')->group(function () {
+        Route::get('layout', 'show')->name('layout');
+        Route::get('talkgroups', 'talkgroups')->name('talkgroups');
+        Route::post('layouts', 'store')->name('layouts.store');
+        Route::put('layouts/{id}', 'update')->name('layouts.update');
+        Route::delete('layouts/{id}', 'destroy')->name('layouts.destroy');
+        Route::patch('settings', 'settings')->name('settings');
+    });
     Route::post('console/ticket', [ConsoleController::class, 'ticket'])->middleware('throttle:60,1')->name('console.ticket');
 });
 

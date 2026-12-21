@@ -22,6 +22,8 @@ export interface Card {
 export interface Group {
     id: string;
     name: string;
+    /** The number of its column, in a layout that has them */
+    column: number;
     cards: Card[];
 }
 
@@ -52,7 +54,8 @@ export class Board {
         this.groups = layout.groups.map((group) => ({
             id: group.id,
             name: group.name,
-            cards: group.cards.map(({ talkgroup }) => {
+            column: group.column ?? 0,
+            cards: group.cards.filter(({ talkgroup }) => talkgroup.available).map(({ talkgroup }) => {
                 this.cards[talkgroup.id] = { ...(previous[talkgroup.id] ?? idleCard(talkgroup)), talkgroup };
                 this.groupIds[talkgroup.id] = group.id;
 
@@ -64,6 +67,13 @@ export class Board {
         for (const group of this.groups) {
             for (const card of group.cards) {
                 this.cards[card.talkgroup.id] = card;
+            }
+        }
+
+        // Cards that weren't there before may have a call already
+        for (const id of this.talkgroupIds()) {
+            if (!(id in previous)) {
+                this.refresh(id, false);
             }
         }
     }

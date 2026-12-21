@@ -1,0 +1,182 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ConsoleLayout;
+use App\Models\Instance;
+use App\Models\Talkgroup;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class ConsoleLayoutTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    private Talkgroup $fire;
+
+    private Talkgroup $ems;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->user = User::factory()->create();
+        $instance = Instance::factory()->create();
+        $this->fire = Talkgroup::factory()->for($instance)->create(['name' => 'Fire', 'alias_group' => 'Emergency']);
+        $this->ems = Talkgroup::factory()->for($instance)->create(['name' => 'EMS', 'alias_group' => 'Emergency']);
+        $this->actingAs($this->user);
+    }
+
+    public function test_guests_have_no_layouts(): void
+    {
+        auth()->logout();
+
+        $this->getJson(route('console.talkgroups'))->assertUnauthorized();
+        $this->postJson(route('console.layouts.store'))->assertUnauthorized();
+        $this->patchJson(route('console.settings'))->assertUnauthorized();
+    }
+
+    public function test_a_saved_layout_is_used_from_then_on(): void
+    {
+        $this->getJson(route('console.layout'))->assertJsonPath('id', null)->assertJsonPath('columns', null)->assertJsonPath('groups.0.name', 'Emergency')->assertJsonPath('saved', []);
+
+        $this->save([$this->group('a', [$this->ems]), $this->group('b', [$this->fire], ['column' => 5])])
+            ->assertCreated()
+            ->assertJsonPath('name', 'Mine')
+            ->assertJsonPath('groups.0.cards.0.talkgroup.name', 'EMS')
+            ->assertJsonPath('columns', [2, 1])
+            ->assertJsonPath('groups.1.column', 1);
+
+        $this->getJson(route('console.layout'))->assertJsonPath('name', 'Mine')->assertJsonPath('saved.0.name', 'Mine');
+        $this->get(route('dashboard'))->assertOk()->assertSee('Mine');
+    }
+
+    public function test_a_layout_can_be_changed_and_deleted(): void
+    {
+        $id = $this->save([$this->group('a', [$this->fire])])->json('id');
+
+        $this->putJson(route('console.layouts.update', $id), ['name' => 'Night', 'columns' => [], 'groups' => []])
+            ->assertOk()->assertJsonPath('name', 'Night')->assertJsonPath('groups', []);
+
+        $this->deleteJson(route('console.layouts.destroy', $id))->assertOk()->assertJsonPath('id', null)->assertJsonPath('groups.0.name', 'Emergency');
+        $this->assertSame(0, ConsoleLayout::count());
+    }
+
+    public function test_the_layouts_of_somebody_else_are_out_of_reach(): void
+    {
+        $id = $this->save([$this->group('a', [$this->fire])])->json('id');
+        $this->actingAs(User::factory()->create());
+
+        $this->putJson(route('console.layouts.update', $id), ['name' => 'Taken', 'columns' => [], 'groups' => []])->assertNotFound();
+        $this->deleteJson(route('console.layouts.destroy', $id))->assertNotFound();
+        $this->saveSettings(['layout' => $id]);
+        $this->getJson(route('console.layout'))->assertJsonPath('id', null)->assertJsonPath('saved', []);
+    }
+
+    public function test_a_talkgroup_has_one_card_and_has_to_exist(): void
+    {
+        $cards = [$this->fire->id, (string) Str::uuid(), $this->fire->id, 5];
+
+        $this->postJson(route('console.layouts.store'), ['name' => 'Mine', 'columns' => [1], 'groups' => [
+            ['id' => 'a', 'name' => 'A', 'column' => 0, 'cards' => $cards], ['id' => 'b', 'name' => 'B', 'column' => 0, 'cards' => $cards],
+        ]])->assertCreated();
+
+        $this->assertSame([[$this->fire->id], []], array_column(ConsoleLayout::sole()->groups, 'cards'));
+    }
+
+    public function test_a_talkgroup_that_sdrtrunk_lost_keeps_its_place(): void
+    {
+        $this->save([$this->group('a', [$this->fire, $this->ems])]);
+        $this->fire->update(['removed_at' => now()]);
+
+        $this->assertSame([false, true], array_column($this->getJson(route('console.layout'))->json('groups.0.cards.*.talkgroup'), 'available'));
+        $this->assertSame(['EMS'], array_column($this->getJson(route('console.talkgroups'))->json(), 'name'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     */
+    #[DataProvider('invalidLayouts')]
+    public function test_invalid_layouts_are_refused(array $changes, string $field): void
+    {
+        $this->postJson(route('console.layouts.store'), $changes + ['name' => 'Mine', 'columns' => [1], 'groups' => []])->assertJsonValidationErrors($field);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public static function invalidLayouts(): array
+    {
+        $group = ['id' => 'a', 'name' => 'A', 'column' => 0, 'cards' => []];
+
+        return [
+            'no name' => [['name' => ''], 'name'],
+            'no groups' => [['groups' => null], 'groups'],
+            'group without a name' => [['groups' => [['name' => ' '] + $group]], 'groups.0.name'],
+            'group twice' => [['groups' => [$group, $group]], 'groups.0.id'],
+            'too wide' => [['columns' => [7]], 'columns.0'],
+            'no column' => [['groups' => [['column' => null] + $group]], 'groups.0.column'],
+            'cards that are no list' => [['groups' => [['cards' => 'x'] + $group]], 'groups.0.cards'],
+        ];
+    }
+
+    public function test_settings_are_kept_in_the_account_and_cleaned_up(): void
+    {
+        $this->saveSettings([
+            'cards' => ['one' => ['volume' => 0.5, 'pan' => 'left', 'muted' => true, 'extra' => 1], 'two' => ['volume' => 9, 'pan' => 'up', 'muted' => 'yes'], 'three' => 'x'],
+            'mutedGroups' => ['a'],
+        ]);
+
+        $this->assertEquals([
+            'cards' => ['one' => ['volume' => 0.5, 'pan' => 'left', 'muted' => true], 'two' => ['volume' => 1, 'pan' => 'both', 'muted' => false]],
+            'mutedGroups' => ['a'],
+        ], $this->getJson(route('console.layout'))->json('settings'));
+    }
+
+    public function test_two_browsers_do_not_undo_each_others_settings(): void
+    {
+        $loud = ['volume' => 1, 'pan' => 'left', 'muted' => false];
+        $this->saveSettings(['cards' => ['one' => $loud, 'two' => $loud], 'mutedGroups' => ['a']]);
+        $this->saveSettings(['cards' => ['two' => null, 'three' => $loud], 'collapsed' => ['b']]);
+        $this->save([$this->group('a', [$this->fire])]);
+
+        $settings = $this->user->refresh()->console_settings;
+        $this->assertEqualsCanonicalizing(['one', 'three'], array_keys($settings['cards']));
+        $this->assertSame([['a'], ['b'], ConsoleLayout::sole()->id], [$settings['mutedGroups'], $settings['collapsed'], $settings['layout']]);
+
+        $this->saveSettings(['layout' => null]);
+        $this->assertNull($this->getJson(route('console.layout'))->json('id'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     */
+    private function saveSettings(array $settings): void
+    {
+        $this->patchJson(route('console.settings'), $settings)->assertNoContent();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $groups
+     */
+    private function save(array $groups): TestResponse
+    {
+        return $this->postJson(route('console.layouts.store'), ['name' => 'Mine', 'columns' => [2, 1], 'groups' => $groups]);
+    }
+
+    /**
+     * @param  list<Talkgroup>  $cards
+     * @param  array<string, mixed>  $extra
+     * @return array<string, mixed>
+     */
+    private function group(string $id, array $cards, array $extra = []): array
+    {
+        return $extra + ['id' => $id, 'name' => 'Group '.$id, 'column' => 0, 'cards' => array_column($cards, 'id')];
+    }
+}

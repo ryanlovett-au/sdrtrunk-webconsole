@@ -70,6 +70,9 @@ Messages are JSON text with a `type`, except for audio, which is binary. Both si
 `id` is unique while the relay runs. `talkgroup_ids` has several entries when talkgroups are patched together, and none
 when the talkgroup isn't in the directory. `started_at` is in milliseconds, on the clock of the machine with sdrtrunk.
 
+`encrypted` calls have no audio. sdrtrunk only tells that such a call goes on, so the relay ends it when it hasn't heard
+of it for 3 seconds.
+
 The relay keeps the last 200 calls in memory. When it loses an sdrtrunk, it ends that sdrtrunk's calls, because it
 won't hear how they end.
 

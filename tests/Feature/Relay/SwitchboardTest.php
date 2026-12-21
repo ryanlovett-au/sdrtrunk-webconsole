@@ -98,6 +98,76 @@ class SwitchboardTest extends TestCase
         $this->assertSame($connection->messages('call')[0]['call']['id'], $connection->messages('call_removed')[0]['id']);
     }
 
+    public function test_an_encrypted_event_shows_as_a_call_until_it_goes_quiet(): void
+    {
+        [, $connection] = $this->client(['fire']);
+
+        $this->reportEvent(now: 1000);
+        $this->reportEvent(['durationMs' => 2000], now: 3000);
+        $this->switchboard->endQuietEncryptedCalls(5999);
+        $this->assertTrue($this->switchboard->hasEncryptedCalls());
+        $this->switchboard->endQuietEncryptedCalls(6000);
+        $this->assertFalse($this->switchboard->hasEncryptedCalls());
+
+        $calls = array_column($connection->messages('call'), 'call');
+        $this->assertSame([[true, 0], [true, 2000], [false, 2000]], array_map(fn (array $call): array => [$call['active'], $call['duration_ms']], $calls));
+        $this->assertCount(1, array_unique(array_column($calls, 'id')));
+        $this->assertSame([true, ['fire']], [$calls[0]['encrypted'], $calls[0]['talkgroup_ids']]);
+
+        // An event can change after the call. That only matters when the call went on.
+        $this->reportEvent(['durationMs' => 2000, 'talkerAlias' => 'Late'], now: 6500);
+        $this->assertCount(3, $connection->messages('call'));
+        $this->reportEvent(['durationMs' => 5000], now: 7000);
+        $this->assertSame([true, $calls[0]['id']], [$connection->messages('call')[3]['call']['active'], $connection->messages('call')[3]['call']['id']]);
+    }
+
+    public function test_events_that_are_not_encrypted_calls_are_ignored(): void
+    {
+        [, $connection] = $this->client([], allCalls: true);
+
+        $this->reportEvent(['type' => 'CALL_GROUP', 'details' => 'PHASE 1 CHANNEL GRANT PRI4 CIRCUIT']);
+        $this->reportEvent(['type' => 'CALL_GROUP', 'details' => 'NO ENCRYPTION UNENCRYPTED']);
+        $this->reportEvent(['type' => 'CALL_GROUP', 'details' => null]);
+        $this->reportEvent(['type' => 'DATA_CALL_ENCRYPTED']);
+        $this->switchboard->eventData('home', ['type' => 'event.stored', 'eventKey' => 1, 'id' => 5], 0);
+        $this->assertSame([], $connection->messages('call'));
+
+        // Encryption that was only noticed during the call
+        $this->reportEvent(['type' => 'CALL_GROUP', 'details' => 'PHASE 1 CALL ENCRYPTION:AES-256 KEY:1']);
+        $this->assertCount(1, $connection->messages('call'));
+    }
+
+    public function test_an_encrypted_call_that_is_reported_both_ways_shows_once(): void
+    {
+        [, $connection] = $this->client(['fire']);
+        $encrypted = ['encrypted' => true, 'frequency' => 413150000, 'startMs' => 1000, 'durationMs' => 3000];
+
+        $this->reportEvent();
+        $this->reportCall(1, 101, 'call.started', $encrypted);
+        $this->assertCount(1, $connection->messages('call_removed'));
+        $this->assertFalse($this->switchboard->hasEncryptedCalls());
+
+        $this->reportEvent(['durationMs' => 500]);
+        $this->reportCall(1, 101, 'call.ended', ['state' => 'COMPLETE'] + $encrypted);
+        $this->reportEvent(['durationMs' => 3000]);
+        $this->assertSame([true, true, false], array_column(array_column($connection->messages('call'), 'call'), 'active'));
+
+        // The next one is a call of its own
+        $this->reportEvent(['eventKey' => 2, 'startMs' => 9000]);
+        $this->assertCount(4, $connection->messages('call'));
+    }
+
+    public function test_losing_sdrtrunk_ends_encrypted_calls_too(): void
+    {
+        [, $connection] = $this->client(['fire']);
+        $this->reportEvent();
+
+        $this->switchboard->setOnline('home', false);
+
+        $this->assertFalse($connection->messages('call')[1]['call']['active']);
+        $this->assertFalse($this->switchboard->hasEncryptedCalls());
+    }
+
     public function test_losing_sdrtrunk_ends_its_calls_and_clears_its_channels(): void
     {
         [, $connection] = $this->client(['fire']);
@@ -256,5 +326,26 @@ class SwitchboardTest extends TestCase
     private function channel(string $key, string $state, string $type = 'STANDARD'): array
     {
         return ['key' => $key, 'channelType' => $type, 'channelName' => 'Control', 'state' => $state];
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     */
+    private function reportEvent(array $changes = [], int $now = 0): void
+    {
+        $this->switchboard->eventData('home', ['type' => 'event.updated', 'event' => $changes + [
+            'eventKey' => 1,
+            'type' => 'CALL_GROUP_ENCRYPTED',
+            'startMs' => 1000,
+            'durationMs' => 0,
+            'protocol' => 'APCO25',
+            'frequency' => 413150000,
+            'timeslot' => -1,
+            'to' => ['value' => 101, 'formatted' => '101', 'form' => 'TALKGROUP'],
+            'from' => null,
+            'patchedTalkgroups' => [],
+            'aliasList' => 'Demo',
+            'details' => 'PHASE 1 CHANNEL GRANT PRI4 ENCRYPTED CIRCUIT',
+        ]], $now);
     }
 }

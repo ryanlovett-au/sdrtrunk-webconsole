@@ -34,7 +34,7 @@ class Simulator
 
     private const float TICK = 0.02;
 
-    private const array TOPICS = ['calls', 'audio.live', 'channels.status', 'playlist'];
+    private const array TOPICS = ['calls', 'audio.live', 'channels.status', 'events', 'playlist'];
 
     /** @var Recording */
     private array $recording;
@@ -280,6 +280,11 @@ class Simulator
             $data['call']['start'] = $start->toIso8601ZuluString('millisecond');
             $data['call']['startMs'] = $start->getTimestampMs();
             $data['call']['end'] = $data['call']['end'] === null ? null : $now->toIso8601ZuluString('millisecond');
+        }
+
+        if (isset($data['event'])) {
+            $data['event']['eventKey'] = $this->callKey($data['event']['eventKey']);
+            $data['event']['startMs'] = now()->getTimestampMs() - $data['event']['durationMs'];
         }
 
         $this->publish($frame['topic'], $data);

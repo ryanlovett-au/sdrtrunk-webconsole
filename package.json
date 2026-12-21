@@ -13,6 +13,7 @@
         "concurrently": "^10.0.3",
         "laravel-vite-plugin": "^3.1",
         "opus-decoder": "^0.7.12",
+        "sortablejs": "^1.15.7",
         "tailwindcss": "^4.0.7",
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
         "vite-plus": "1.11.1"
@@ -27,6 +28,7 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
     },
     "devDependencies": {
+        "@types/sortablejs": "^1.15.9",
         "typescript": "^7.1.2"
     }
 }

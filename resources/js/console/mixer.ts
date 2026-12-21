@@ -5,22 +5,22 @@
 export const SAMPLE_RATE = 48_000;
 
 /**
- * Audio that is collected before a call starts to play. sdrtrunk delivers it in bursts up to about 340 ms apart, so
- * with less the sound would stutter.
+ * Audio that is collected before a call starts to play, and again after it ran dry. sdrtrunk delivers it in bursts,
+ * about 340 ms apart, and a P25 call only grows by whole blocks of 180 ms. With the network on top of that, the sound
+ * of a call breaks up with much less than this.
  */
-export const PREBUFFER_SAMPLES = 0.4 * SAMPLE_RATE;
-
-/** Audio that is collected to go on after a call ran dry */
-export const REBUFFER_SAMPLES = 0.3 * SAMPLE_RATE;
+export const PREBUFFER_SAMPLES = 0.8 * SAMPLE_RATE;
 
 /** With more than this waiting, a call has fallen behind and skips ahead */
-export const MAXIMUM_SAMPLES = 1.5 * SAMPLE_RATE;
+export const MAXIMUM_SAMPLES = 3 * SAMPLE_RATE;
 
 /** A call that gets no more audio, and whose end was never heard */
 const STALL_SAMPLES = 10 * SAMPLE_RATE;
 
-/** 5 ms from silent to full volume, which avoids clicks */
-const RAMP_STEP = 1 / (0.005 * SAMPLE_RATE);
+/** 5 ms between silent and full volume, which avoids clicks */
+const RAMP_SAMPLES = 0.005 * SAMPLE_RATE;
+
+const RAMP_STEP = 1 / RAMP_SAMPLES;
 
 const LIMITER_THRESHOLD = 0.89;
 
@@ -80,9 +80,12 @@ export class Mixer {
         this.limiters[1].process(right);
     }
 
-    /** The loudest sample of each playing call since the last time, before its volume is applied. */
-    takeLevels(): [number, number][] {
-        return [...this.voices].map(([id, voice]) => [id, voice.takePeak()]);
+    /**
+     * The loudest sample of each playing call since the last time, before its volume is applied, and how many times the
+     * call ran dry so far.
+     */
+    takeLevels(): [number, number, number][] {
+        return [...this.voices].map(([id, voice]) => [id, voice.takePeak(), voice.gaps]);
     }
 
     get size(): number {
@@ -95,6 +98,9 @@ class Voice {
 
     ended = false;
 
+    /** How many times the sound was interrupted because no audio had arrived in time */
+    gaps = 0;
+
     private readonly current: Gains;
 
     private chunks: Float32Array[] = [];
@@ -106,7 +112,11 @@ class Voice {
 
     private playing = false;
 
-    private started = false;
+    /** Whether the call was waiting for audio after it had begun to play */
+    private dry = false;
+
+    /** Fades the sound in and out where it starts and stops, from 0 to 1 */
+    private fade = 0;
 
     private waited = 0;
 
@@ -124,6 +134,7 @@ class Voice {
 
         if (this.buffered > MAXIMUM_SAMPLES) {
             this.skip(this.buffered - PREBUFFER_SAMPLES);
+            this.fade = 0;
         }
     }
 
@@ -131,26 +142,26 @@ class Voice {
         const length = left.length;
 
         if (!this.playing) {
-            const enough = this.buffered >= (this.started ? REBUFFER_SAMPLES : PREBUFFER_SAMPLES);
-
-            if (!enough && !(this.ended && this.buffered > 0)) {
+            if (this.buffered < PREBUFFER_SAMPLES && !(this.ended && this.buffered > 0)) {
                 this.waited += length;
 
                 return;
             }
 
-            this.playing = this.started = true;
-        }
+            // A call that ended while it was waiting had nothing missing, or only its last moment
+            if (this.dry && !this.ended) {
+                this.gaps++;
+            }
 
-        if (this.buffered < length && !this.ended) {
-            this.playing = false;
-
-            return;
+            this.playing = true;
+            this.dry = false;
         }
 
         for (let i = 0; i < length && this.buffered > 0; i++) {
             const chunk = this.chunks[0];
-            const sample = chunk[this.offset++];
+            // Fades out when this could be the last of it, and in again if more arrives in time
+            this.fade = Math.min(this.fade + RAMP_STEP, this.buffered / RAMP_SAMPLES, 1);
+            const sample = chunk[this.offset++] * this.fade;
             this.buffered--;
 
             if (this.offset === chunk.length) {
@@ -163,6 +174,12 @@ class Voice {
             this.current.right = approach(this.current.right, this.target.right);
             left[i] += sample * this.current.left;
             right[i] += sample * this.current.right;
+        }
+
+        if (this.buffered === 0) {
+            this.playing = false;
+            this.dry = true;
+            this.fade = 0;
         }
     }
 

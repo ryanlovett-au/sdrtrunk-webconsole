@@ -1,6 +1,6 @@
 # SDRTrunk Web Console — Design
 
-Status: phases 0 to 3 are built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
+Status: phases 0 to 4 are built, except for the clear audio alert. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
 added in December 2026. The earlier design needed a custom module inside sdrtrunk.
 
 Repository: `ryanlovett-au/sdrtrunk-webconsole` on GitHub.
@@ -127,7 +127,7 @@ Instance (one sdrtrunk to connect to)
 | `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
 | `instances` | `id` (uuid7), `name`, `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
 | `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: the alias's talkgroups and ranges as sdrtrunk sends them), `numbers` (the same as text), `removed_at` |
-| `console_layouts` | `id`, `user_id`, `name`, `document` (JSON), `schema_version`, `updated_at` |
+| `console_layouts` | `id`, `user_id`, `name`, `columns` (JSON: width of each column, in cards), `groups` (JSON: id, name, column, talkgroup ids) |
 
 - **Talkgroups are sdrtrunk aliases.** The directory is a copy of what `GET /api/v1/aliases` returns. sdrtrunk stores
   the alias id in the playlist, so it survives restarts.
@@ -135,9 +135,13 @@ Instance (one sdrtrunk to connect to)
   an alias comes back under a new id, for example after loading another playlist, it is matched again by alias list,
   name and talkgroup. An alias with a known id but both another name and other talkgroups is a different alias, from
   another playlist, and gets its own entry.
-- **Layouts are one JSON document per layout:** groups (name, column, order, collapsed, muted) and cards (talkgroup
-  id, order, volume, pan, muted, clear audio alert mode), plus settings (hang time, theme, mono output). Validated by
-  a schema on save.
+- **A layout has columns of groups of cards.** A talkgroup is on it once. Without a layout of their own, operators get
+  the standard one: every talkgroup, in groups that fit themselves to the screen. A talkgroup that sdrtrunk no longer
+  has keeps its place in the layout, but isn't shown.
+- **How an operator set the cards is kept apart from the layouts** (`users.console_settings`: volume, side and mute of
+  each card, muted and collapsed groups, the layout in use), so it is the same in every layout and browser. The page
+  sends only what changed, so that two browsers don't undo each other's, and reads it again when the operator comes
+  back to the page. The sound button, overall volume and the activity log stay with the browser.
 - **Desktop console layouts can be imported.** Each card in a `.console.json` file carries a signature (alias list,
   alias name, protocol, talkgroup), which is matched to the directory. Its alias UUID is not used, because stock
   sdrtrunk does not have one.
@@ -208,11 +212,16 @@ One connection per instance is enough.
 |---|---|
 | `calls` | a snapshot of active calls, then `call.started`, `call.updated`, `call.ended`, `call.removed` |
 | `audio.live` | `audio.start` and `audio.end` for each call, with binary Opus frames between them |
+| `events` | every decode event. Only encrypted calls are used, see below |
 | `channels.status` | state of every channel: frequency, decoder and state (for example `CONTROL`, `CALL`, `ENCRYPTED`) |
 | `playlist` | alias changes, and `playlist.reloaded` after a large change; triggers a directory sync |
 
 - A call carries `callKey`, `protocol`, `system`, `site`, `frequency`, `timeslot`, `to` and `from` (number, formatted
   text, alias name), `patchedTalkgroups`, `aliasList`, `talkerAlias`, `encrypted` and `duplicate`.
+- **Encrypted calls come from `events`.** On P25 phase 1 and others, sdrtrunk only reports what it can turn into audio
+  as a call. An event has no end: it stops being updated, after which the relay ends the call. Where sdrtrunk reports an
+  encrypted call both ways, the one from `calls` is used. Events don't always say which alias list applies; then the
+  number has to belong to one talkgroup only.
 - `audio.end` can arrive before `call.ended`.
 - `callKey` is only unique while sdrtrunk keeps running, so the relay gives each call its own id.
 - sdrtrunk leaves out duplicate calls unless asked, which is what we want.
@@ -278,14 +287,15 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 - **Mixer** (`mixer.ts`, run by an AudioWorklet): one voice per call, per-card volume, L / Both / R, mute, voices on the
   same side added up, soft limiter, and level meters about 20 times a second. Its rules are those of the desktop
   console's `ConsoleVoice`, `VoiceGain` and `SoftLimiter`.
-- **Jitter buffer:** each call starts playing once 400 ms is buffered, and goes on with 300 ms after it ran dry. With
-  more than 1.5 s waiting it skips ahead. Measured with NBFM from a recording, sdrtrunk delivers audio in bursts about
-  310 to 340 ms apart, so the desktop's 200 ms would run dry here. To be measured again with P25 from a real tuner.
+- **Jitter buffer:** each call starts playing once 800 ms is buffered, and again after it ran dry. With more than 3 s
+  waiting it skips ahead. Measured with NBFM from a recording, sdrtrunk delivers audio in bursts about 310 to 340 ms
+  apart. P25 adds to that, as it comes in blocks of 180 ms, and so does the network: with 400 ms, real calls broke up.
+- **Fades:** the sound fades in and out over 5 ms wherever it starts or stops, because a cut is heard as a click.
+- **Gaps:** the activity log says how many times the sound of a call was interrupted in this browser. Without gaps, bad
+  sound comes from further back: the radio signal, or sdrtrunk's decoding.
 - **Patches:** a call to patched talkgroups plays once, with the settings of the first of its cards that isn't muted.
-- **Settings:** volume, side and mute of each card, muted groups and the overall volume are kept in the browser until
-  layouts can be saved (phase 4).
 - **Clear audio alert:** learned per card from call metadata in the browser (3 consecutive encrypted calls, with an
-  Auto / Always / Never override), and stored in the layout. Comes with the layouts in phase 4.
+  Auto / Always / Never override). Not built yet.
 - HTTPS is required for AudioWorklet and WebCodecs; production is always TLS. `localhost` is the only plain-HTTP
   exception.
 
@@ -293,11 +303,11 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 
 - **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status), talkgroup
   directory (search, sync now).
-- **Until there is a layout editor**, everyone gets the same layout: a card for every talkgroup, grouped by the alias
+- **Standard layout:** everyone starts with the same one: a card for every talkgroup, grouped by the alias
   groups in sdrtrunk. The groups of an imported desktop console come first. Each operator can collapse groups, which then only show the cards with activity.
-- **Operator:** console page; layout editor (groups, cards, drag to reorder, pick talkgroups from the directory);
-  switch between saved layouts; per-browser preferences (theme, output device
-  where the browser allows it).
+- **Layout editor:** on the console page itself, while calls go on. It shows the columns as the console does. Groups are
+  dragged by their title bar into a column or onto a new one, talkgroups between groups, one or several at a time. For
+  the keyboard, a group's handle takes the arrow keys, and selected talkgroups have a "Move to" list.
 - **Visual design:** the desktop console's direction C (dense group columns, channel strip, activity log) with the
   icon mute button and the L/B/R segmented control. Mockups: https://claude.ai/artifact/RbFMWcUYnqkm8DfLkdYwRV
 - **Channel strip:** shows what `channels.status` gives: name, system, site, frequency and state. The extra detail in
@@ -339,7 +349,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 | 1 | Done. Connect to sdrtrunk: capture messages from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
 | 2 | Done. Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
 | 3 | Done. Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
-| 4 | Layout editor, card settings saved with the layout, clear audio alert. |
+| 4 | Done, except for the clear audio alert: layout editor, settings saved in the account, encrypted calls, desktop layout import. |
 | 5 | Hardening: slow client handling, rate limits, reconnect behaviour, status page (connected clients, bandwidth, active calls), load test with the simulator, first production deploy. |
 
 ## 14. Roadmap

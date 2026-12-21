@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { Board, type Card } from '../../resources/js/console/board';
 import type { Call, Talkgroup } from '../../resources/js/console/types';
 
-const talkgroup = (id: string): Talkgroup => ({ id, name: `${id} dispatch`, numbers: '101', color: null });
+const own = { id: null, name: null, columns: null, settings: null, saved: [] };
+
+const talkgroup = (id: string): Talkgroup => ({ id, name: `${id} dispatch`, numbers: '101', color: null, available: true });
 
 const call = (id: number, talkgroups: string[], extra: Partial<Call> = {}): Call => ({
     id,
@@ -30,6 +32,7 @@ describe('Board', () => {
         vi.useFakeTimers();
         board = new Board();
         board.setLayout({
+            ...own,
             groups: [
                 { id: 'a', name: 'Emergency', cards: [{ talkgroup: talkgroup('fire') }, { talkgroup: talkgroup('ems') }] },
                 { id: 'b', name: 'Other', cards: [{ talkgroup: talkgroup('works') }] },
@@ -107,7 +110,7 @@ describe('Board', () => {
 
     it('keeps what cards show when the layout changes', () => {
         board.updateCall(call(1, ['fire']));
-        board.setLayout({ groups: [{ id: 'a', name: 'Renamed', cards: [{ talkgroup: { ...talkgroup('fire'), name: 'New name' } }] }] });
+        board.setLayout({ ...own, groups: [{ id: 'a', name: 'Renamed', cards: [{ talkgroup: { ...talkgroup('fire'), name: 'New name' } }] }] });
 
         expect(card('fire')).toMatchObject({ state: 'active', talkgroup: { name: 'New name' } });
         expect(board.label(call(1, ['fire']))).toBe('Renamed – New name');

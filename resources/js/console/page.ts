@@ -1,10 +1,12 @@
 import { AudioEngine } from './audio';
 import { Board, type Card, type Group, isLive, talker } from './board';
+import { CHANNEL_LABELS, channelDetails, channelState, channelTitle } from './channels';
 import { ink, type Look, paint } from './colors';
 import { Connection, relayAddress } from './connection';
+import { type DraftColumn, LayoutEditor } from './editor';
 import type { MixerLevels } from './mixer.worklet';
-import { type CardSettings, DEFAULT_SETTINGS, gainsOf, meterOf, type Pan, remember, remembered, SILENT } from './settings';
-import type { Call, Channel, ConsoleConfig, Instance, Layout, RelayMessage } from './types';
+import { type CardSettings, DEFAULT_SETTINGS, gainsOf, isDefault, meterOf, type Pan, remember, remembered, SILENT } from './settings';
+import type { Call, Channel, ConsoleConfig, ConsoleSettings, Instance, Layout, RelayMessage, SettingsChanges, Talkgroup } from './types';
 
 const LABELS: Record<Look, string> = {
     idle: 'IDLE',
@@ -20,6 +22,14 @@ const CARDS_PER_COLUMN = 10;
 
 const COLUMN_WIDTH = 312;
 
+/** Settings are saved once they haven't changed for this long */
+const SETTINGS_DELAY_MS = 1000;
+
+const LOG_MIN_HEIGHT = 110;
+
+/** What the log always leaves for the rest of the page */
+const LOG_MARGIN = 260;
+
 /**
  * The console page. Used from the Blade view as x-data="radioConsole(config)".
  */
@@ -31,6 +41,30 @@ export function radioConsole(config: ConsoleConfig) {
     let theme: MutationObserver;
     let resize: ResizeObserver;
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+    let dragging: { refresh: () => void; stop: () => void } | undefined;
+    /** Changes that weren't sent yet */
+    let unsent: SettingsChanges = {};
+    let sendSettings: () => void;
+    let returned: () => void;
+    let warnUnsaved: (event: BeforeUnloadEvent) => void;
+
+    const csrfToken = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+
+    const request = (url: string, method = 'GET', body?: unknown, keepalive = false): Promise<Response | null> =>
+        fetch(url, {
+            method,
+            keepalive,
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        }).catch(() => null);
+
+    // Before they were kept in the account they were kept in the browser
+    const kept: Partial<ConsoleSettings> = config.layout.settings ?? {
+        cards: remembered('console.cards', {}),
+        mutedGroups: remembered('console.muted-groups', []),
+        collapsed: remembered('console.collapsed', []),
+    };
 
     return {
         board: new Board(),
@@ -40,18 +74,45 @@ export function radioConsole(config: ConsoleConfig) {
         dark: false,
         columns: 1,
         allCalls: remembered('console.all-calls', false),
-        collapsed: remembered<string[]>('console.collapsed', []),
+        layout: config.layout,
+        /** How many times the sound of a call was interrupted here, by call id */
+        gaps: {} as Record<number, number>,
+        layoutError: '',
+        editor: null as LayoutEditor | null,
+        saving: false,
+        logOpen: remembered('console.log-open', true),
+        /** In pixels, or null for the standard height */
+        logHeight: remembered<number | null>('console.log-height', null),
+        collapsed: kept.collapsed ?? [],
         /** What the operator wants, as opposed to what the browser allows */
         soundWanted: remembered('console.sound', false),
         soundOn: false,
         soundError: false,
         volume: remembered('console.volume', 1),
-        settings: remembered<Record<string, CardSettings>>('console.cards', {}),
-        mutedGroups: remembered<string[]>('console.muted-groups', []),
+        settings: { ...kept.cards } as Record<string, CardSettings>,
+        mutedGroups: kept.mutedGroups ?? [],
         $root: undefined as unknown as HTMLElement,
+        $nextTick: undefined as unknown as (callback: () => void) => void,
 
         init() {
             this.board.setLayout(config.layout);
+
+            sendSettings = () => this.sendSettings(true);
+            addEventListener('pagehide', sendSettings);
+
+            if (config.layout.settings === null && Object.keys(this.settings).length + this.mutedGroups.length + this.collapsed.length > 0) {
+                this.saveSettings({ cards: this.settings, mutedGroups: this.mutedGroups, collapsed: this.collapsed });
+            }
+
+            // The operator may have changed something in another browser
+            returned = () => {
+                if (document.visibilityState === 'visible' && this.editor === null) {
+                    this.reloadLayout();
+                }
+            };
+            document.addEventListener('visibilitychange', returned);
+            warnUnsaved = (event) => this.editor?.isChanged() && event.preventDefault();
+            addEventListener('beforeunload', warnUnsaved);
 
             this.dark = document.documentElement.classList.contains('dark');
             theme = new MutationObserver(() => (this.dark = document.documentElement.classList.contains('dark')));
@@ -67,7 +128,7 @@ export function radioConsole(config: ConsoleConfig) {
             connection = new Connection(
                 relayAddress(config.relayUrl, location),
                 config.ticketUrl,
-                document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+                csrfToken,
                 {
                     message: (message) => this.receive(message),
                     audio: (message) => audio.receive(message),
@@ -100,6 +161,11 @@ export function radioConsole(config: ConsoleConfig) {
             audio.stop();
             clearInterval(clock);
             clearTimeout(reloadTimer);
+            this.sendSettings(true);
+            dragging?.stop();
+            removeEventListener('pagehide', sendSettings);
+            document.removeEventListener('visibilitychange', returned);
+            removeEventListener('beforeunload', warnUnsaved);
             theme.disconnect();
             resize.disconnect();
 
@@ -204,8 +270,9 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         change(card: Card, change: Partial<CardSettings>) {
-            this.settings[card.talkgroup.id] = { ...this.settingsOf(card), ...change };
-            remember('console.cards', this.settings);
+            const settings = { ...this.settingsOf(card), ...change };
+            this.settings[card.talkgroup.id] = settings;
+            this.saveSettings({ cards: { [card.talkgroup.id]: isDefault(settings) ? null : settings } });
             this.updateGains();
 
             if (change.muted !== undefined) {
@@ -223,7 +290,7 @@ export function radioConsole(config: ConsoleConfig) {
 
         toggleGroupMute(group: Group) {
             this.mutedGroups = this.isGroupMuted(group) ? this.mutedGroups.filter((id) => id !== group.id) : [...this.mutedGroups, group.id];
-            remember('console.muted-groups', this.mutedGroups);
+            this.saveSettings({ mutedGroups: this.mutedGroups });
             this.updateGains();
             this.subscribe();
         },
@@ -253,8 +320,12 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         showLevels(levels: MixerLevels) {
-            for (const [id, peak] of levels) {
+            for (const [id, peak, gaps] of levels) {
                 const call = this.board.call(id);
+
+                if (gaps > 0 && this.gaps[id] !== gaps) {
+                    this.gaps = { ...this.gaps, [id]: gaps };
+                }
 
                 for (const card of call?.active ? this.board.cardsOf(call) : []) {
                     card.level = meterOf(peak);
@@ -266,13 +337,188 @@ export function radioConsole(config: ConsoleConfig) {
         reloadLayout() {
             clearTimeout(reloadTimer);
             reloadTimer = setTimeout(async () => {
-                const response = await fetch(config.layoutUrl, { headers: { Accept: 'application/json' } }).catch(() => null);
-
-                if (response?.ok) {
-                    this.board.setLayout((await response.json()) as Layout);
-                    this.subscribe();
-                }
+                await this.showLayout(await request(config.layoutUrl));
             }, 500);
+        },
+
+        /** @returns whether the app sent a layout */
+        async showLayout(response: Response | null): Promise<boolean> {
+            if (!response?.ok) {
+                return false;
+            }
+
+            this.layout = (await response.json()) as Layout;
+            this.board.setLayout(this.layout);
+
+            // What was changed here in the meantime wins
+            if (this.layout.settings && settingsTimer === undefined) {
+                this.settings = { ...this.layout.settings.cards };
+                this.mutedGroups = this.layout.settings.mutedGroups ?? [];
+                this.collapsed = this.layout.settings.collapsed ?? [];
+            }
+
+            this.updateGains();
+            this.subscribe();
+
+            return true;
+        },
+
+        /** @param id of one of the operator's own layouts, or empty for the standard one */
+        async useLayout(id: string) {
+            this.layoutError = '';
+            this.saveSettings({ layout: id || null });
+            await this.sendSettings();
+
+            if (!(await this.showLayout(await request(config.layoutUrl)))) {
+                this.layoutError = 'The layout could not be loaded. Try again.';
+            }
+        },
+
+        saveSettings(changes: SettingsChanges) {
+            unsent = { ...unsent, ...changes, cards: { ...unsent.cards, ...changes.cards } };
+            clearTimeout(settingsTimer);
+            settingsTimer = setTimeout(() => this.sendSettings(), SETTINGS_DELAY_MS);
+        },
+
+        /** @param leaving when the page is closing, which only matters if something wasn't saved yet */
+        async sendSettings(leaving = false) {
+            if (leaving && settingsTimer === undefined) {
+                return;
+            }
+
+            clearTimeout(settingsTimer);
+            settingsTimer = undefined;
+
+            const changes = unsent;
+            unsent = {};
+            const response = await request(config.settingsUrl, 'PATCH', changes, leaving);
+
+            if (!response?.ok && !leaving) {
+                // Goes along with the next change, unless that is about the same setting
+                unsent = { ...changes, ...unsent, cards: { ...changes.cards, ...unsent.cards } };
+            }
+        },
+
+        async startEditing() {
+            this.layoutError = '';
+            const response = await request(config.talkgroupsUrl);
+
+            if (!response?.ok) {
+                this.layoutError = 'The talkgroups could not be loaded. Try again.';
+
+                return;
+            }
+
+            const talkgroups = (await response.json()) as Talkgroup[];
+            // Only loaded when it is needed
+            const { enableDragging } = await import('./dragging');
+
+            this.editor = new LayoutEditor(this.layout, talkgroups, 'My layout', this.columns);
+            this.$nextTick(() => {
+                dragging = enableDragging(this.$root.querySelector('[data-editor]') as HTMLElement, () => this.editor);
+            });
+        },
+
+        addColumn() {
+            this.editor?.addColumn();
+            this.$nextTick(() => dragging?.refresh());
+        },
+
+        addGroup(column: DraftColumn) {
+            const group = this.editor?.addGroup(column);
+            this.$nextTick(() => {
+                dragging?.refresh();
+                this.$root.querySelector<HTMLInputElement>(`[data-group="${group?.id}"] input`)?.focus();
+            });
+        },
+
+        nudgeGroup(id: string, key: string) {
+            this.editor?.nudgeGroup(id, key);
+            // Moving the group takes the focus away from it
+            this.$nextTick(() => {
+                dragging?.refresh();
+                this.$root.querySelector<HTMLElement>(`[data-group="${id}"] [data-drag-handle]:is(button)`)?.focus();
+            });
+        },
+
+        stopEditing() {
+            dragging?.stop();
+            dragging = undefined;
+            this.editor = null;
+        },
+
+        cancelEditing(question: string) {
+            if (!this.editor?.isChanged() || confirm(question)) {
+                this.layoutError = '';
+                this.stopEditing();
+            }
+        },
+
+        async saveLayout(asNew = false) {
+            const editor = this.editor;
+
+            if (editor === null || this.saving) {
+                return;
+            }
+
+            this.saving = true;
+            const response =
+                editor.id === null || asNew
+                    ? await request(config.layoutsUrl, 'POST', editor.document())
+                    : await request(`${config.layoutsUrl}/${editor.id}`, 'PUT', editor.document());
+            await this.finishEditing(response);
+        },
+
+        async deleteLayout(question: string) {
+            if (this.editor?.id && !this.saving && confirm(question)) {
+                this.saving = true;
+                await this.finishEditing(await request(`${config.layoutsUrl}/${this.editor.id}`, 'DELETE'));
+            }
+        },
+
+        async finishEditing(response: Response | null) {
+            if (await this.showLayout(response)) {
+                this.layoutError = '';
+                this.stopEditing();
+            } else {
+                const problem = (await response?.json().catch(() => null)) as { message?: string } | null | undefined;
+                this.layoutError = (response?.status === 422 && problem?.message) || 'The layout could not be saved. Check your connection and try again.';
+            }
+
+            this.saving = false;
+        },
+
+        toggleLog() {
+            this.logOpen = !this.logOpen;
+            remember('console.log-open', this.logOpen);
+        },
+
+        /** @param height in pixels, or null for the standard height */
+        setLogHeight(height: number | null) {
+            this.logHeight = height === null ? null : Math.round(Math.max(LOG_MIN_HEIGHT, Math.min(height, innerHeight - LOG_MARGIN)));
+            remember('console.log-height', this.logHeight);
+        },
+
+        logStyles(): string {
+            if (!this.logOpen) {
+                return 'height: auto';
+            }
+
+            return this.logHeight === null ? '' : `height: min(${this.logHeight}px, 100dvh - ${LOG_MARGIN}px)`;
+        },
+
+        resizeLog(event: PointerEvent) {
+            const handle = event.currentTarget as HTMLElement;
+            const height = handle.parentElement!.offsetHeight;
+            const move = ({ clientY }: PointerEvent) => this.setLogHeight(height + event.clientY - clientY);
+
+            handle.setPointerCapture(event.pointerId);
+            handle.addEventListener('pointermove', move);
+            handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true });
+        },
+
+        nudgeLog(by: number, event: KeyboardEvent) {
+            this.setLogHeight((event.currentTarget as HTMLElement).parentElement!.offsetHeight + by);
         },
 
         showAllCalls(all: boolean) {
@@ -287,7 +533,7 @@ export function radioConsole(config: ConsoleConfig) {
 
         toggleGroup(group: Group) {
             this.collapsed = this.isCollapsed(group) ? this.collapsed.filter((id) => id !== group.id) : [...this.collapsed, group.id];
-            remember('console.collapsed', this.collapsed);
+            this.saveSettings({ collapsed: this.collapsed });
         },
 
         /** A collapsed group only shows the cards that something is happening on. */
@@ -296,7 +542,7 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         groupStyle(group: Group): string {
-            const span = this.isCollapsed(group) ? 1 : Math.ceil(group.cards.length / CARDS_PER_COLUMN);
+            const span = this.isCollapsed(group) ? 1 : Math.max(1, Math.ceil(group.cards.length / CARDS_PER_COLUMN));
 
             return `grid-column: span ${Math.min(span, this.columns)}`;
         },
@@ -323,18 +569,10 @@ export function radioConsole(config: ConsoleConfig) {
             );
         },
 
-        channelTitle: (channel: Channel): string => channel.name || channel.site || channel.system || 'Channel',
-
-        channelState(channel: Channel): 'locked' | 'searching' | 'stopped' {
-            if (['CONTROL', 'ACTIVE', 'CALL', 'DATA', 'ENCRYPTED'].includes(channel.state ?? '')) {
-                return 'locked';
-            }
-
-            // Silence is normal on a conventional channel, but a control channel always transmits
-            return ['NBFM', 'AM'].includes(channel.decoder ?? '') ? 'stopped' : 'searching';
-        },
-
-        megahertz: (hertz: number | null): string => (hertz ? (hertz / 1e6).toFixed(5) : ''),
+        channelTitle,
+        channelDetails,
+        channelState,
+        channelLabel: (channel: Channel): string => CHANNEL_LABELS[channelState(channel)],
 
         logStyle(call: Call): string {
             const card = this.board.cardOf(call);
@@ -349,7 +587,13 @@ export function radioConsole(config: ConsoleConfig) {
                 return 'ENCRYPTED';
             }
 
-            return call.active ? 'RX' : '';
+            if (call.active) {
+                return 'RX';
+            }
+
+            const gaps = this.gaps[call.id] ?? 0;
+
+            return gaps > 0 ? `${gaps} ${gaps === 1 ? 'gap' : 'gaps'}` : '';
         },
 
         logDuration: (call: Call): string => (call.active ? '' : `${Math.max(1, Math.round(call.duration_ms / 1000))} s`),

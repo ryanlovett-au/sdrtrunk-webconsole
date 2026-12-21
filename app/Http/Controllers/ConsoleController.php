@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\Console\BuildDefaultLayout;
+use App\Actions\Console\BuildLayout;
 use App\Models\User;
 use App\Relay\ConsoleTickets;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -11,24 +11,19 @@ use Illuminate\Http\JsonResponse;
 
 class ConsoleController extends Controller
 {
-    public function show(BuildDefaultLayout $layout): View
+    public function show(#[CurrentUser] User $user, BuildLayout $layout): View
     {
-        return view('console', [
+        return view('console.index', [
             'config' => [
-                'layout' => $layout->build(),
+                'layout' => $layout->build($user),
                 'layoutUrl' => route('console.layout', absolute: false),
+                'layoutsUrl' => route('console.layouts.store', absolute: false),
+                'settingsUrl' => route('console.settings', absolute: false),
+                'talkgroupsUrl' => route('console.talkgroups', absolute: false),
                 'ticketUrl' => route('console.ticket', absolute: false),
                 'relayUrl' => config('relay.public_url'),
             ],
         ]);
-    }
-
-    /**
-     * The layout again, after the talkgroups changed.
-     */
-    public function layout(BuildDefaultLayout $layout): JsonResponse
-    {
-        return response()->json($layout->build());
     }
 
     /**

@@ -23,10 +23,14 @@ class Relay
         // Progress messages only say that a call is still going on
         'calls' => ['progressIntervalMs' => 0],
         'channels.status' => [],
+        // Encrypted calls are only reported here
+        'events' => [],
         'playlist' => [],
     ];
 
     private const string AUDIO_TOPIC = 'audio.live';
+
+    private const float ENCRYPTED_CALLS_INTERVAL = 0.5;
 
     /** How long audio packets are collected before they are passed on */
     private const float AUDIO_INTERVAL = 0.04;
@@ -44,6 +48,8 @@ class Relay
     private array $syncedAt = [];
 
     private ?TimerInterface $audioTimer = null;
+
+    private ?TimerInterface $encryptedTimer = null;
 
     private readonly Switchboard $switchboard;
 
@@ -159,6 +165,7 @@ class Relay
         try {
             match ($topic) {
                 'calls' => $this->switchboard->callData($id, $data),
+                'events' => $this->eventReceived($id, $data),
                 'channels.status' => $this->switchboard->channelData($id, $data),
                 'playlist' => $this->playlistChanged($id, (string) ($data['type'] ?? '')),
                 default => null,
@@ -167,6 +174,25 @@ class Relay
             // A message this app doesn't understand must not end the relay
             report($e);
             ($this->log)("A {$topic} message from sdrtrunk was not understood: {$e->getMessage()}");
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function eventReceived(string $id, array $data): void
+    {
+        $this->switchboard->eventData($id, $data, $this->milliseconds());
+
+        if ($this->switchboard->hasEncryptedCalls()) {
+            $this->encryptedTimer ??= $this->loop->addPeriodicTimer(self::ENCRYPTED_CALLS_INTERVAL, function (): void {
+                $this->switchboard->endQuietEncryptedCalls($this->milliseconds());
+
+                if (! $this->switchboard->hasEncryptedCalls() && $this->encryptedTimer !== null) {
+                    $this->loop->cancelTimer($this->encryptedTimer);
+                    $this->encryptedTimer = null;
+                }
+            });
         }
     }
 

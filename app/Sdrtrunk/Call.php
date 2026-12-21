@@ -7,6 +7,12 @@ namespace App\Sdrtrunk;
  */
 readonly class Call
 {
+    private const array ENCRYPTED_EVENTS = [
+        'CALL_ENCRYPTED', 'CALL_GROUP_ENCRYPTED', 'CALL_PATCH_GROUP_ENCRYPTED', 'CALL_INTERCONNECT_ENCRYPTED', 'CALL_UNIT_TO_UNIT_ENCRYPTED',
+    ];
+
+    private const array VOICE_EVENTS = ['CALL', 'CALL_GROUP', 'CALL_PATCH_GROUP', 'CALL_INTERCONNECT', 'CALL_UNIT_TO_UNIT'];
+
     /**
      * @param  int  $key  unique only while that sdrtrunk keeps running
      * @param  bool  $toTalkgroup  false for a call to a radio
@@ -37,6 +43,43 @@ readonly class Call
         public array $patched,
         public bool $encrypted,
     ) {}
+
+    /**
+     * An encrypted call, from a decode event. sdrtrunk only reports what it can turn into audio as a call, which on
+     * most systems leaves out the encrypted ones.
+     *
+     * An event doesn't say when a call ends: it is just no longer updated.
+     *
+     * @param  array<string, mixed>  $event
+     * @return self|null null for every other event
+     */
+    public static function fromEncryptedEvent(array $event): ?self
+    {
+        $type = (string) ($event['type'] ?? '');
+
+        if (! in_array($type, self::ENCRYPTED_EVENTS, true)) {
+            // Encryption that is only noticed during the call is added to the details, for example "ENCRYPTION:AES-256 KEY:1"
+            $noticed = in_array($type, self::VOICE_EVENTS, true)
+                && preg_match('/\b(ENCRYPTED\b|ENCRYPTION:|ALGORITHM( ID)?:)/', (string) ($event['details'] ?? '')) === 1;
+
+            if (! $noticed) {
+                return null;
+            }
+        }
+
+        // Calls are numbered separately, and this keeps the two apart
+        return self::fromArray(['callKey' => -(int) $event['eventKey'], 'state' => 'ACTIVE', 'encrypted' => true] + $event);
+    }
+
+    public function ended(): self
+    {
+        return new self(...['active' => false] + get_object_vars($this));
+    }
+
+    public function isFromEvent(): bool
+    {
+        return $this->key < 0;
+    }
 
     /**
      * @param  array<string, mixed>  $data

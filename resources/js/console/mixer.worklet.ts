@@ -7,8 +7,9 @@ export type MixerMessage =
     | { type: 'end'; id: number }
     | { type: 'clear' };
 
-/** What the audio thread tells the page, about 20 times a second while calls are playing: the peak of each call. */
-export type MixerLevels = [number, number][];
+/** What the audio thread tells the page, about 20 times a second while calls are playing: the peak of each call
+ * and how many times it ran dry. */
+export type MixerLevels = [id: number, peak: number, gaps: number][];
 
 // The audio thread has its own globals, which TypeScript has no types for
 declare class AudioWorkletProcessor {

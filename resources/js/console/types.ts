@@ -1,3 +1,5 @@
+import type { CardSettings } from './settings';
+
 /** What the relay sends. The protocol is described in docs/protocol.md. */
 export interface Party {
     value: number | null;
@@ -55,15 +57,42 @@ export interface Talkgroup {
     name: string;
     numbers: string;
     color: string | null;
+    /** False when sdrtrunk no longer has it. Its card then keeps its place in the layout, but isn't shown. */
+    available: boolean;
+    /** Its group in sdrtrunk, when listing talkgroups */
+    group?: string | null;
 }
 
 export interface Layout {
-    groups: { id: string; name: string; cards: { talkgroup: Talkgroup }[] }[];
+    /** Null for the layout everybody starts with */
+    id: string | null;
+    name: string | null;
+    groups: { id: string; name: string; column?: number; cards: { talkgroup: Talkgroup }[] }[];
+    /** The width of each column in cards. The standard layout has none, and fits its groups to the screen. */
+    columns: number[] | null;
+    /** Null when the operator never changed any */
+    settings: Partial<ConsoleSettings> | null;
+    /** The operator's own layouts */
+    saved: { id: string; name: string }[];
 }
+
+/** Kept in the operator's account. */
+export interface ConsoleSettings {
+    layout: string | null;
+    cards: Record<string, CardSettings>;
+    mutedGroups: string[];
+    collapsed: string[];
+}
+
+/** What changed, where a card that is null goes back to the standard settings. */
+export type SettingsChanges = Partial<Omit<ConsoleSettings, 'cards'>> & { cards?: Record<string, CardSettings | null> };
 
 export interface ConsoleConfig {
     layout: Layout;
     layoutUrl: string;
+    layoutsUrl: string;
+    settingsUrl: string;
+    talkgroupsUrl: string;
     ticketUrl: string;
     relayUrl: string | null;
 }

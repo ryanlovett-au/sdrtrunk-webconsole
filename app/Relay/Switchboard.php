@@ -12,7 +12,7 @@ use SplObjectStorage;
  *
  * Everything is in memory: nothing here uses the database or Redis.
  *
- * @phpstan-type CallView array{id: int, instance_id: string, talkgroup_ids: list<string>, active: bool, ...}
+ * @phpstan-type CallView array{id: int, instance_id: string, talkgroup_ids: list<string>, active: bool, started_at: int, duration_ms: int, frequency: int|null, to: array{value: int|null, ...}, ...}
  */
 class Switchboard
 {
@@ -21,6 +21,9 @@ class Switchboard
 
     /** Audio can still arrive for a moment after a call was reported to have ended */
     private const int ENDED_CALLS = 20;
+
+    /** sdrtrunk updates an encrypted call about twice a second while it goes on, and treats it as over after this long */
+    private const int ENCRYPTED_CALL_TIMEOUT_MS = 3000;
 
     /** @var array<string, array{name: string, online: bool, channels: array<string, array<string, mixed>>}> */
     private array $instances = [];
@@ -33,6 +36,9 @@ class Switchboard
 
     /** @var array<string, array<int, int>> ids of the calls that ended last, by instance id and sdrtrunk's call key */
     private array $endedIds = [];
+
+    /** @var array<string, array<int, array{call: Call, heard: int}>> encrypted calls in progress and when they were last heard, by instance id and call key */
+    private array $encrypted = [];
 
     /** @var array<int, AudioBatch> audio that is waiting to be sent, by call id */
     private array $audio = [];
@@ -72,7 +78,7 @@ class Switchboard
         }
 
         $this->endCalls($instanceId);
-        unset($this->instances[$instanceId], $this->indexes[$instanceId], $this->activeIds[$instanceId], $this->endedIds[$instanceId]);
+        unset($this->instances[$instanceId], $this->indexes[$instanceId], $this->activeIds[$instanceId], $this->endedIds[$instanceId], $this->encrypted[$instanceId]);
         $this->broadcast(['type' => 'instance_removed', 'instance_id' => $instanceId]);
     }
 
@@ -122,6 +128,56 @@ class Switchboard
             case 'call.removed':
                 $this->removeCall($instanceId, (int) $data['callKey']);
                 break;
+        }
+    }
+
+    /**
+     * Handles a message of the events topic, of which only encrypted calls are used.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  int  $now  in milliseconds
+     */
+    public function eventData(string $instanceId, array $data, int $now): void
+    {
+        $call = is_array($data['event'] ?? null) ? Call::fromEncryptedEvent($data['event']) : null;
+
+        if ($call === null || $this->isReported($instanceId, $call)) {
+            return;
+        }
+
+        $endedId = $this->endedIds[$instanceId][$call->key] ?? null;
+
+        if ($endedId !== null) {
+            // Details are sometimes added after a call. It only goes on when it also got longer.
+            if ($call->duration <= ($this->calls[$endedId]['duration_ms'] ?? PHP_INT_MAX)) {
+                return;
+            }
+
+            unset($this->endedIds[$instanceId][$call->key]);
+            $this->activeIds[$instanceId][$call->key] = $endedId;
+        }
+
+        $this->encrypted[$instanceId][$call->key] = ['call' => $call, 'heard' => $now];
+        $this->updateCall($instanceId, $call);
+    }
+
+    public function hasEncryptedCalls(): bool
+    {
+        return $this->encrypted !== [];
+    }
+
+    /**
+     * @param  int  $now  in milliseconds
+     */
+    public function endQuietEncryptedCalls(int $now): void
+    {
+        foreach ($this->encrypted as $instanceId => $calls) {
+            foreach ($calls as $key => ['call' => $call, 'heard' => $heard]) {
+                if ($now - $heard >= self::ENCRYPTED_CALL_TIMEOUT_MS) {
+                    $this->forgetEncrypted($instanceId, $key);
+                    $this->updateCall($instanceId, $call->ended());
+                }
+            }
         }
     }
 
@@ -253,6 +309,10 @@ class Switchboard
 
     private function updateCall(string $instanceId, Call $call): void
     {
+        if (! $call->isFromEvent() && ! isset($this->activeIds[$instanceId][$call->key])) {
+            $this->replaceEncrypted($instanceId, $call);
+        }
+
         $id = $this->activeIds[$instanceId][$call->key] ??= ++$this->lastCallId;
         $view = $this->view($id, $instanceId, $call);
         $this->calls[$id] = $view;
@@ -264,6 +324,46 @@ class Switchboard
 
         $this->publish($view);
         $this->forgetOldCalls();
+    }
+
+    /**
+     * Whether sdrtrunk also reports an encrypted call as a call, which it does on some systems.
+     */
+    private function isReported(string $instanceId, Call $encrypted): bool
+    {
+        return array_any(
+            ($this->activeIds[$instanceId] ?? []) + ($this->endedIds[$instanceId] ?? []),
+            function (int $id, int $key) use ($encrypted): bool {
+                $call = $this->calls[$id] ?? null;
+
+                return $key > 0 && $call !== null
+                    && $call['frequency'] === $encrypted->frequency
+                    && $call['to']['value'] === $encrypted->toValue
+                    && ($call['active'] || $encrypted->startedAt <= $call['started_at'] + $call['duration_ms']);
+            },
+        );
+    }
+
+    /**
+     * Takes back the encrypted call that sdrtrunk now reports as a call.
+     */
+    private function replaceEncrypted(string $instanceId, Call $call): void
+    {
+        foreach ($this->encrypted[$instanceId] ?? [] as $key => ['call' => $encrypted]) {
+            if ($encrypted->frequency === $call->frequency && $encrypted->toValue === $call->toValue) {
+                $this->forgetEncrypted($instanceId, $key);
+                $this->removeCall($instanceId, $key);
+            }
+        }
+    }
+
+    private function forgetEncrypted(string $instanceId, int $key): void
+    {
+        unset($this->encrypted[$instanceId][$key]);
+
+        if ($this->encrypted[$instanceId] === []) {
+            unset($this->encrypted[$instanceId]);
+        }
     }
 
     /**
@@ -301,6 +401,7 @@ class Switchboard
 
         // The same keys may come back for other calls
         $this->activeIds[$instanceId] = $this->endedIds[$instanceId] = [];
+        unset($this->encrypted[$instanceId]);
     }
 
     private function sendBatch(int $id, AudioBatch $batch): void

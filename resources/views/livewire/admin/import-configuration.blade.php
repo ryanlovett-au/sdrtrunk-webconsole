@@ -49,7 +49,7 @@
                     @endif
 
                     @if ($selected->layout !== [])
-                        <flux:checkbox wire:model="withLayout" :label="__('Console layout')" :description="__(':cards in :groups. Changes this console’s layout for everyone. Volume and mute settings are not imported.', ['cards' => trans_choice(':count card|:count cards', $selected->cards()), 'groups' => trans_choice(':count group|:count groups', count($selected->layout))])" />
+                        <flux:checkbox wire:model="withLayout" :label="__('Console layout')" :description="__(':cards in :groups. Becomes the standard layout that everyone starts with. Volume and mute settings are not imported.', ['cards' => trans_choice(':count card|:count cards', $selected->cards()), 'groups' => trans_choice(':count group|:count groups', count($selected->layout))])" />
                     @endif
 
                     <flux:input wire:model="token" type="password" autocomplete="off" :label="__('Admin API token')" :description="__('From an sdrtrunk account with the Admin role. Needs :permissions. It is used for this import only and is not saved.', ['permissions' => implode(', ', \App\Actions\Instances\ImportConfiguration::permissions($this->export->tuners !== []))])" required />

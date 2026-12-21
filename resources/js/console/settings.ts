@@ -11,6 +11,10 @@ export interface CardSettings {
 
 export const DEFAULT_SETTINGS: Readonly<CardSettings> = { volume: 1, pan: 'both', muted: false };
 
+export function isDefault({ volume, pan, muted }: CardSettings): boolean {
+    return volume === DEFAULT_SETTINGS.volume && pan === DEFAULT_SETTINGS.pan && muted === DEFAULT_SETTINGS.muted;
+}
+
 export const SILENT: Readonly<Gains> = { left: 0, right: 0 };
 
 /** The volume of a card on each speaker. A call on both sides is as loud on each as it would be on one. */

@@ -56,6 +56,22 @@ class Talkgroup extends Model
     }
 
     /**
+     * What the console page shows on a card. An unavailable talkgroup keeps its place in saved layouts.
+     *
+     * @return array{id: string, name: string, numbers: string, color: string|null, available: bool}
+     */
+    public function forConsole(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'numbers' => $this->numbers,
+            'color' => $this->color,
+            'available' => $this->removed_at === null && $this->instance?->enabled === true,
+        ];
+    }
+
+    /**
      * Talkgroups that sdrtrunk still has.
      *
      * @param  Builder<Talkgroup>  $query

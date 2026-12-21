@@ -19,6 +19,9 @@ class TalkgroupIndex
     /** @var array<string, string> talkgroup ids by alias list, protocol, number and timeslot, where 0 is any timeslot */
     private array $numbers = [];
 
+    /** @var array<string, true> the alias lists there are */
+    private array $lists = [];
+
     /** @var array<string, list<array{int, int, string}>> first and last number and talkgroup id, by alias list and protocol */
     private array $ranges = [];
 
@@ -28,6 +31,8 @@ class TalkgroupIndex
     public function __construct(iterable $talkgroups = [])
     {
         foreach ($talkgroups as $talkgroup) {
+            $this->lists[$talkgroup->alias_list] = true;
+
             foreach ($talkgroup->identifiers as $identifier) {
                 $this->add($talkgroup, $identifier);
             }
@@ -57,7 +62,22 @@ class TalkgroupIndex
 
     private function find(Call $call, ?int $number, ?string $address): ?string
     {
-        $scope = $this->scope((string) $call->aliasList, (string) $call->protocol);
+        if ($call->aliasList !== null) {
+            return $this->findIn($call->aliasList, $call, $number, $address);
+        }
+
+        // An encrypted call doesn't always say which alias list applies. Any will do, unless they disagree.
+        $ids = array_filter(array_map(
+            fn (string|int $list): ?string => $this->findIn((string) $list, $call, $number, $address),
+            array_keys($this->lists),
+        ));
+
+        return count($ids) === 1 ? reset($ids) : null;
+    }
+
+    private function findIn(string $aliasList, Call $call, ?int $number, ?string $address): ?string
+    {
+        $scope = $this->scope($aliasList, (string) $call->protocol);
 
         // A fully qualified talkgroup belongs to another system, where the same number is a different talkgroup
         if ($address !== null) {

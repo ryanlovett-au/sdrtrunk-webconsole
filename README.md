@@ -4,9 +4,9 @@ A multi-operator, browser-based radio console for [sdrtrunk](https://github.com/
 Laravel application connects to the web API of an unmodified sdrtrunk, and relays its calls and Opus audio live to
 each operator according to their own console layout.
 
-Status: phase 3. The console plays live calls, with a card for every talkgroup that has its own volume, speaker and
-mute, an activity log and the state of sdrtrunk's channels. An admin can set up a remote sdrtrunk with a configuration
-exported from the desktop Radio Console. Making your own layouts comes in phase 4.
+Status: phase 4. The console plays live calls, with a card for every talkgroup that has its own volume, speaker and
+mute, an activity log and the state of sdrtrunk's channels. Encrypted calls are shown too. Operators arrange the cards in
+layouts of their own. An admin can set up a remote sdrtrunk with a configuration exported from the desktop Radio Console.
 
 | Topic | Doc |
 |---|---|

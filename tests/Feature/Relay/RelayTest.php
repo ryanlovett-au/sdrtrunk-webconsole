@@ -104,6 +104,19 @@ class RelayTest extends TestCase
         $this->assertSame('Fire', last($connection->messages('instance'))['instance']['channels'][0]['name']);
     }
 
+    public function test_encrypted_calls_reach_a_browser_and_end(): void
+    {
+        $this->createInstance();
+        $connection = new FakeConnection;
+        $this->switchboard->addClient($client = new ConsoleClient(1, $connection));
+        $this->switchboard->subscribe($client, [], true);
+        $encrypted = fn (bool $active): bool => array_any($connection->messages('call'), fn (array $message): bool => $message['call']['encrypted'] && $message['call']['active'] === $active);
+
+        $this->relay->reload();
+        $this->runUntil(fn (): bool => $encrypted(true), 12);
+        $this->runUntil(fn (): bool => $encrypted(false), 12);
+    }
+
     public function test_audio_reaches_only_those_who_listen(): void
     {
         $instance = $this->createInstance();
@@ -216,9 +229,9 @@ class RelayTest extends TestCase
             ->values()->all();
     }
 
-    private function runUntil(Closure $condition): void
+    private function runUntil(Closure $condition, int $seconds = 8): void
     {
-        $timeout = $this->loop->addTimer(8, fn () => $this->loop->stop());
+        $timeout = $this->loop->addTimer($seconds, fn () => $this->loop->stop());
         $check = $this->loop->addPeriodicTimer(0.01, fn () => $condition() && $this->loop->stop() === null);
         $this->loop->run();
         $this->loop->cancelTimer($timeout);
