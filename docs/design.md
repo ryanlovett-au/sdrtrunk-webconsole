@@ -1,68 +1,62 @@
 # SDRTrunk Web Console — Design
 
-Status: agreed design. Nothing is implemented yet.
+Status: phase 0 is built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
+added in December 2026. The earlier design needed a custom module inside sdrtrunk.
 
-Repository: `ryanlovett-au/sdrtrunk-webconsole` on GitHub, next to the sdrtrunk fork `ryanlovett-au/sdrtrunk`.
+Repository: `ryanlovett-au/sdrtrunk-webconsole` on GitHub.
 
 ## 1. Goal
 
-Make the sdrtrunk radio console available to several operators in a browser, over the internet. sdrtrunk keeps
-running on a machine with a radio as a **decode service**. It pushes call metadata and audio to this Laravel
-application, which serves the console UI and relays live audio to each operator according to their own layout.
+Give several operators a dispatch-style radio console in a browser, over the internet. sdrtrunk runs on a machine
+with a radio and does what it already does. This Laravel application connects to sdrtrunk's own web API, serves the
+console UI, and relays live calls and audio to each operator according to their own layout.
 
-The desktop console in sdrtrunk (branch `console-ui`, `docs/console-ui-design.md` in the sdrtrunk fork) stays as it
-is. The web console is a second, independent way to listen.
+Nothing is added to or changed in sdrtrunk. Setting it up means turning on its web server and creating an API token.
 
 ## 2. Decisions
 
 | Topic | Decision |
 |---|---|
-| Split | sdrtrunk decodes; this app (separate repo) handles users, layouts, the talkgroup directory and live distribution. sdrtrunk keeps its desktop UI, so no headless mode is needed yet. |
+| Split | sdrtrunk decodes and encodes audio; this app handles users, layouts, the talkgroup directory and live distribution. |
+| sdrtrunk changes | **None.** The app is an ordinary client of sdrtrunk's web API. No fork, plugin or extra program on the radio machine. |
 | Users | Several operators, each with their own login and their own layouts. One organisation, no teams. Roles: **admin** and **operator**. |
-| Exposure | Internet facing from the first release. TLS everywhere, logins required. |
-| Transport | WebSockets for everything: sdrtrunk → relay, and relay → browser. No WebRTC. |
-| Audio codec | Opus, encoded in sdrtrunk (Concentus, a pure-Java Opus port), decoded in the browser. The relay forwards bytes and never touches audio. |
+| Exposure | This app is internet facing from the first release, with TLS and logins. sdrtrunk itself is never exposed to the internet. |
+| Connection direction | The relay connects to sdrtrunk over a private link (§5). The radio machine needs no open internet ports. |
+| Transport | WebSockets: sdrtrunk ↔ relay, and relay ↔ browser. No WebRTC. |
+| Audio codec | Opus, encoded by sdrtrunk and decoded in the browser. The relay forwards packets and never touches audio. |
 | Mixing | In the browser. Volume, pan and mute are per operator and change instantly. |
-| Relay | A long-running PHP process inside this Laravel app (`php artisan console:relay`), built like the OMS device server: ReactPHP, `ratchet/rfc6455`, `clue/redis-react`. |
-| Reverb | Kept for app-level live updates (instance online/offline, directory changes, layout saved on another device). It does not carry console traffic or audio. |
-| Connection direction | sdrtrunk dials out to the relay, so it can sit behind NAT with no open ports. |
-| Decode filter | sdrtrunk decodes the union of every connected operator's subscribed talkgroups, plus admin "always decode" talkgroups, or everything when an admin selects that mode. |
+| Relay | A long-running PHP process inside this Laravel app (`php artisan console:relay`), built like the OMS device server on ReactPHP. |
+| Reverb | Kept for app-level live updates (sdrtrunk online/offline, directory changes, layout saved on another device). It does not carry console traffic or audio. |
+| What gets decoded | sdrtrunk decides, using its own settings (§8). Operators' layouts do not change what it decodes. |
 | Hot path | Nothing per audio frame touches MySQL or Redis. The relay keeps live state in memory. |
-| Recording / replay | Not planned. Audio is live only and never stored. |
+| Recording / replay | Not planned here. Audio is live only and never stored by this app. |
 | Per-user talkgroup permissions | Roadmap. In the first release every operator may hear every talkgroup. |
 | Hosting | Private VPS managed by Laravel Forge: nginx, MySQL, Redis, supervisor, Horizon, Reverb. The domain is chosen at first deployment. |
-| Console page | Alpine (bundled with Livewire) for UI state, plus TypeScript modules for the protocol client, audio engine and meters. No second component framework. |
-| Instance registration | An admin adds an instance in the UI and copies its token into sdrtrunk's preferences. No enrolment / accept flow. |
+| Console page | Alpine (bundled with Livewire) for UI state, plus TypeScript modules for the protocol client, audio engine and meters. |
 
 ## 3. Architecture
 
 ```
-  ┌──────────────────────────────────────────┐
-  │ sdrtrunk (desktop app, on the radio host) │
-  │   ChannelProcessingManager                │
-  │     ├─ audio segments ─┐                  │
-  │     └─ decode events ──┤                  │
-  │                        ▼                  │
-  │   Web console service module              │
-  │     · tracks calls, encodes Opus          │
-  │     · publishes the alias catalog         │
-  │     · applies the remote subscription set │
-  │       to the traffic channel filter       │
-  └──────────────────┬───────────────────────┘
-                     │ wss://console.example.com/ingest   (X-Instance-Token)
-                     ▼
-  ┌──────────────────────────────────────────────────────────────────────┐
+  ┌───────────────────────────────────────────┐
+  │ Radio machine                              │
+  │   sdrtrunk (stock), web server turned on   │
+  │     · /api/v1/ws   calls, live Opus audio  │
+  │     · /api/v1/…    aliases, channels       │
+  └──────────────────▲────────────────────────┘
+                     │ private link (WireGuard, ZeroTier or an SSH reverse tunnel)
+                     │ Authorization: Bearer <sdrtrunk API token>
+  ┌──────────────────┴───────────────────────────────────────────────────┐
   │ VPS (Forge)                                                           │
   │                                                                       │
   │  nginx :443 ──┬─► PHP-FPM: Laravel (Livewire UI, HTTP API)            │
   │               ├─► 127.0.0.1:6006  console:relay (ReactPHP)            │
-  │               │      · /ingest  sdrtrunk instances                    │
-  │               │      · /console operators' browsers                   │
+  │               │      · /console   operators' browsers                 │
+  │               │      · client of each sdrtrunk's /api/v1/ws           │
   │               └─► 127.0.0.1:6005  Reverb (app-level events)           │
   │                                                                       │
   │  Redis: relay control channel, console tickets, queues, cache         │
-  │  MySQL: users, instances, talkgroup directory, layouts                │
-  │  Horizon: catalog sync and other jobs dispatched by the relay         │
+  │  MySQL: users, sdrtrunk connections, talkgroup directory, layouts     │
+  │  Horizon: directory sync and other jobs dispatched by the relay       │
   └──────────────────────────────────────────────────────────────────────┘
                      ▲
                      │ wss://console.example.com/console  (one-time ticket)
@@ -81,39 +75,41 @@ is. The web console is a second, independent way to listen.
 | Component | Runs as | Purpose |
 |---|---|---|
 | Laravel app | PHP-FPM | Login (Fortify, 2FA), admin pages, layout editor, talkgroup directory, console ticket endpoint |
-| `console:relay` | supervisor daemon | Accepts sdrtrunk instances and browsers, routes call events and audio by subscription, tells sdrtrunk what to decode |
+| `console:relay` | supervisor daemon | Connects to each sdrtrunk, accepts browsers, routes call events and audio by talkgroup |
 | Reverb | supervisor daemon (Forge) | Broadcasts app-level model changes to Livewire pages |
-| Horizon | supervisor daemon (Forge) | Runs jobs: catalog sync, instance status persistence |
-| sdrtrunk service module | inside sdrtrunk | Client side of the ingest protocol |
+| Horizon | supervisor daemon (Forge) | Runs jobs: directory sync, connection status persistence |
+
+### Why keep a relay
+
+A browser could talk to sdrtrunk directly, but then every operator would need a path to the radio machine and an
+account in sdrtrunk, and each listener would use its upload bandwidth. The relay takes each call once and distributes
+it from the VPS. It also gives the console what sdrtrunk's own web pages do not have: talkgroup cards, layouts per
+operator, and several calls mixed at the same time.
 
 ### What we take from OMS
 
-OMS (`~/Code/General/oms`) already runs this pattern for its device agents. We copy, adapting names:
+OMS (`~/Code/General/oms`) already runs this kind of daemon for its device agents. We copy, adapting names:
 
 - `app/Console/Commands/WebSocketServer.php`: raw ReactPHP socket server, RFC 6455 handshake via `ServerNegotiator`,
-  token check during the upgrade, `MessageBuffer` frame parsing, ping/pong handling.
+  `MessageBuffer` frame parsing, ping/pong handling. Used for `/console`.
 - Handshake rate limiting per source IP (using `X-Forwarded-For` from nginx).
 - Heartbeat every 30 s and a reaper that drops connections silent for 90 s.
 - Laravel → daemon commands over a Redis pub/sub channel, subscribed with a lazy `clue/redis-react` client, with the
   phpredis key prefix handled.
-- Tokens stored as SHA-256 hashes, prefixed by type, sent in headers and never in URLs or logs (OMS `protocol.md` §9).
-- Reconnect with exponential backoff (2 s to 60 s, ±25 % jitter).
+- Reconnect with exponential backoff (2 s to 60 s, ±25 % jitter), here for the connections to sdrtrunk.
 - nginx and Forge layout from OMS `docs/deployment-modes.md`.
 
 ### Where we differ from OMS
 
 1. **Browsers connect to the relay.** In OMS browsers only use Reverb. Here the console page connects to `/console`
    on the relay, with JSON events and binary audio on one socket so audio and metadata stay in step.
-2. **No database access in the event loop's hot path.** The OMS device server runs Eloquent queries inside the loop,
+2. **The relay is also a WebSocket client**, of sdrtrunk (`ratchet/pawl` on the same event loop).
+3. **No database access in the event loop's hot path.** The OMS device server runs Eloquent queries inside the loop,
    which is fine for a status message every 30 s but would stall audio for every listener. The relay keeps live
-   state in memory. Low-rate writes (catalog sync, instance online/offline) are dispatched as Horizon jobs; a queue
-   push is a sub-millisecond local Redis write, acceptable at that rate. Per-frame work never touches Redis or MySQL.
-3. **The console page is not Livewire.** It updates many times a second and drives browser audio, so it is a
-   client-side module (Alpine for UI state, TypeScript modules for the protocol, audio engine and meters) mounted in
-   a Blade page. Livewire is used for everything else.
-4. **Simpler instance registration.** OMS has an enrolment flow (enrolment token, pending pool, admin Accept) because
-   devices are installed at scale. Here an admin adds an instance in the UI and is shown its token once, to paste
-   into sdrtrunk's preferences.
+   state in memory. Low-rate writes (directory sync, online/offline) are dispatched as Horizon jobs; a queue push is
+   a short local Redis write, acceptable at that rate. Per-frame work never touches Redis or MySQL.
+4. **The console page is not Livewire.** It updates many times a second and drives browser audio, so it is a
+   client-side module mounted in a Blade page. Livewire is used for everything else.
 
 ## 4. Domain model
 
@@ -121,111 +117,132 @@ OMS (`~/Code/General/oms`) already runs this pattern for its device agents. We c
 User (role: admin | operator)
   └── ConsoleLayout (many per user; one JSON document each)
 
-Instance (one sdrtrunk installation)
-  └── Talkgroup (directory entry, one per sdrtrunk alias that has a uuid)
+Instance (one sdrtrunk to connect to)
+  └── Talkgroup (directory entry, one per sdrtrunk alias that has a talkgroup)
 ```
 
 | Table | Key columns |
 |---|---|
 | `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
-| `instances` | `id` (uuid7), `name`, `token_hash`, `decode_mode` (`subscribed` / `all`), `status` (online / offline), `last_seen_at`, `sdrtrunk_version`, `playlist_name` |
-| `talkgroups` | `id` (uuid7), `instance_id`, `alias_uuid`, `alias_list`, `name`, `protocol`, `color`, `icon`, `alias_group`, `identifiers` (JSON: talkgroups and ranges as sdrtrunk reports them), `always_decode`, `removed_at` |
+| `instances` | `id` (uuid7), `name`, `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
+| `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: protocol with talkgroup values and ranges), `removed_at` |
 | `console_layouts` | `id`, `user_id`, `name`, `document` (JSON), `schema_version`, `updated_at` |
 
-- **Talkgroups are sdrtrunk aliases.** sdrtrunk already resolves calls to aliases (including talkgroup ranges and
-  patches) and the desktop console binds cards to alias UUIDs. sdrtrunk tags every call with the alias UUIDs it
-  resolved to, so the relay routes by UUID and never needs to understand talkgroup ranges.
-- **Removed aliases are kept** (`removed_at`) so cards that refer to them show as unlinked rather than vanishing, as on
-  the desktop.
-- **Layouts are one JSON document per layout**, like the desktop's `<playlist>.console.json`: groups (name, column,
-  order, collapsed, muted) and cards (talkgroup id, order, volume, pan, muted, clear audio alert mode), plus settings
-  (hang time, theme, mono output). Validated by a schema on save. This allows **importing a desktop layout file**,
-  matching cards to talkgroups by alias UUID.
-- Unaliased talkgroups are not in the directory in the first release (roadmap).
+- **Talkgroups are sdrtrunk aliases.** The directory is a copy of what `GET /api/v1/aliases` returns. sdrtrunk stores
+  the alias id in the playlist, so it survives restarts.
+- **Removed aliases are kept** (`removed_at`) so cards that refer to them show as unlinked rather than vanishing. If
+  an alias comes back under a new id, for example after loading another playlist, it is matched again by alias list,
+  name and talkgroup.
+- **Layouts are one JSON document per layout:** groups (name, column, order, collapsed, muted) and cards (talkgroup
+  id, order, volume, pan, muted, clear audio alert mode), plus settings (hang time, theme, mono output). Validated by
+  a schema on save.
+- **Desktop console layouts can be imported.** Each card in a `.console.json` file carries a signature (alias list,
+  alias name, protocol, talkgroup), which is matched to the directory. Its alias UUID is not used, because stock
+  sdrtrunk does not have one.
+- Talkgroups without an alias are not in the directory in the first release (roadmap).
 
-## 5. Authentication
+## 5. Connecting to sdrtrunk
 
-### sdrtrunk instances
+### Setting it up
 
-- Admin adds an instance → the app generates `instance_<random>`, stores its SHA-256 hash, shows the plaintext once.
-- sdrtrunk stores the server URL and token in its preferences and sends the token in `X-Instance-Token` on the
-  WebSocket upgrade. A bad token gets `401` before the upgrade.
-- Admin can rotate (new token, old one rejected) or disable an instance; the relay is told over Redis and drops the
-  connection.
+1. In sdrtrunk, turn on the web server (Settings, or start it with `--web`).
+2. Create an account with the **Listener** role for this app and create an API token for it, limited to
+   `playlist.read`, `events.read` and `audio.listen`. The relay can then listen but cannot change anything.
+3. Make the web server reachable from the VPS over a private link.
+4. In this app, an admin adds an instance with the URL and token. The app tests the connection before saving.
 
-### Operators
+sdrtrunk can also run without its desktop window (`--headless`), so the radio machine does not need a screen.
 
-- Normal Laravel login (Fortify, with two-factor authentication available). Registration disabled; admins create
-  users and send an invitation / password-set link.
-- Browsers cannot set headers on a WebSocket, and tokens must not go in URLs. So:
-  1. The console page POSTs to `/console/ticket` (session + CSRF). Laravel creates a random ticket, stores
-     `console_ticket:<sha256>` → user id in Redis with a 30 s TTL, and returns the ticket.
-  2. The browser opens `wss://<app host>/console`. The relay checks the `Origin` header against `APP_URL`.
-  3. The first frame must be `{"type": "auth", "ticket": "…"}` within 5 s. The relay does an async `GETDEL` and
-     either accepts the connection or closes it with code 4401.
-- When an admin disables a user, Laravel publishes on the relay's Redis channel and the relay closes that user's
-  connections.
+### Private link
 
-## 6. Ingest protocol (sdrtrunk ↔ relay)
+sdrtrunk's web server listens on `127.0.0.1:8080` by default. It must not be opened to the internet. Options:
 
-Endpoint `wss://<host>/ingest`. Headers: `X-Instance-Token`, `X-Protocol-Version: 1`. Text frames are JSON with a
-`type` field; binary frames carry audio. This section becomes `docs/protocol.md` (the contract both sides implement,
-as in OMS) once phase 1 starts.
-
-### sdrtrunk → relay
-
-| Type | When | Content |
+| Option | sdrtrunk listens on | Notes |
 |---|---|---|
-| `hello` | first frame after connect | sdrtrunk version, playlist name, instance clock (epoch ms) |
-| `heartbeat` | every 30 s | — |
-| `catalog` | after `hello`, and whenever the playlist's aliases change | every alias with a uuid: `alias_uuid`, `alias_list`, `name`, `protocol`, `color`, `icon`, `group`, `identifiers` |
-| `control_channel` | on change | per decoded control channel: system, site, frequency, state, NAC/colour code as available |
-| `call_start` | a call is allocated (or seen but not decoded, see below) | `call_id` (u32, instance scoped), `alias_uuids` (TO alias first, then patch members), `to` (value + label), `from` (radio id + alias name), `protocol`, `site`, `frequency`, `timeslot`, `encrypted`, `decoded` (false when no traffic channel was allocated) |
-| `call_update` | identifiers change | `call_id` plus changed fields (talker, encrypted, …) |
-| `call_end` | call complete | `call_id`, `duration_ms` |
-| audio (binary) | as decoded audio arrives | see below |
+| WireGuard, ZeroTier or similar | the private network address | Recommended. Works behind NAT and reconnects by itself. |
+| SSH reverse tunnel (`ssh -R`) kept alive as a service | `127.0.0.1` (default) | Nothing to install on either side, and sdrtrunk's setting stays at its default. |
+| Same network | the LAN address, with sdrtrunk's TLS turned on | When this app is hosted next to the radio. |
 
-`decoded: false` calls correspond to the desktop's `NOT ON CONSOLE` events. They let operators who choose "all
-traffic" in their activity log see calls that nobody is listening to.
+The first two encrypt the traffic themselves, so plain HTTP inside them is acceptable. sdrtrunk logs a warning when
+it listens on a network address without TLS.
 
-Duplicate calls (sdrtrunk's existing duplicate call detection marks the audio segment) are not sent.
+### Credentials
 
-### relay → sdrtrunk
+The API token has to be sent to sdrtrunk, so it is stored encrypted (Laravel's `encrypted` cast) rather than hashed.
+It is never shown again after saving and never logged. An admin replaces it by pasting a new one. When sdrtrunk
+rejects a token, the instance shows **rejected** and the relay stops retrying until an admin changes it.
 
-| Type | Content |
+## 6. What the relay uses from sdrtrunk
+
+Checked against upstream sdrtrunk `d7fb6111` (2026-12-20). Everything here is sdrtrunk's published `/api/v1`, which
+also documents itself at `/api` on a running sdrtrunk.
+
+The web API was merged after version 1.1.0 was tagged, so until the next release it needs a **nightly build**.
+
+### HTTP (called from Horizon jobs)
+
+| Request | Used for |
 |---|---|
-| `welcome` | instance id, heartbeat interval, `decode_mode` |
-| `heartbeat_ack` | server time |
-| `subscriptions` | the full set of `alias_uuids` to decode, and `decode_mode`. Sent after `welcome` and whenever the set changes, at most once per second. |
-| `disabled` | the instance was disabled or its token rotated; sdrtrunk stops reconnecting until the user acts |
+| `GET /api/v1/system` | connection test, sdrtrunk version |
+| `GET /api/v1/aliases` | directory sync, 500 per page |
 
-### Audio frames
+### WebSocket `/api/v1/ws` (held open by the relay)
 
-sdrtrunk produces 8 kHz mono float audio in 20 ms buffers (160 samples); P25 Phase 1 delivers them nine at a time
-per LDU (180 ms). Each 20 ms buffer is encoded as one Opus packet (narrowband, VOIP mode, about 12–16 kbps). The
-module sends one binary message per batch it has, so a P25 Phase 1 call is about 5–6 messages per second.
+Opened with `Authorization: Bearer <token>`. The relay sends `{"op": "subscribe", "sub": n, "topic": …, "params": {…}}`.
+One connection per instance is enough.
 
-```
-offset size field
-0      1    message type (0x01 = audio)
-1      4    call_id (u32, big endian)
-5      2    sequence (u16, wraps; first packet of the call is 0)
-7      1    packet count n
-8      …    n × (u16 length, Opus packet)
-```
+| Topic | Gives |
+|---|---|
+| `calls` | a snapshot of active calls, then `call.started`, `call.updated`, `call.ended`, `call.removed` |
+| `audio.live` | `audio.start` and `audio.end` for each call, with binary Opus frames between them |
+| `channels.status` | state of every channel: frequency, decoder and state (for example `CONTROL`, `CALL`, `ENCRYPTED`) |
+| `playlist` | alias changes, and `playlist.reloaded` after a large change; triggers a directory sync |
 
-The relay forwards the bytes unchanged except the `call_id`, which it rewrites in place to a relay-wide id assigned
-at `call_start`. Bandwidth from a busy system with ten simultaneous calls is under 200 kbps.
+- A call carries `callKey`, `protocol`, `system`, `site`, `frequency`, `timeslot`, `to` and `from` (number, formatted
+  text, alias name), `patchedTalkgroups`, `aliasList`, `talkerAlias`, `encrypted` and `duplicate`.
+- `callKey` is only unique while sdrtrunk keeps running, so the relay gives each call its own id.
+- sdrtrunk leaves out duplicate calls unless asked, which is what we want.
+- An audio frame is a 20-byte little-endian header (version, kind, subscription id, `callKey`, sequence) followed by
+  one 20 ms Opus packet, 8 kHz mono, 16 kbps.
+- The relay subscribes to `audio.live` only while at least one operator is listening. sdrtrunk does not encode audio
+  when nobody is subscribed.
+- sdrtrunk closes a client that falls too far behind with code 4008, and one whose token is no longer valid with
+  4001. The relay reconnects after the first and marks the instance rejected after the second.
 
-### Connection behaviour
+### Finding the talkgroup of a call
 
-- Reconnect with backoff as OMS (2 s → 60 s, ±25 %). Nothing is buffered while disconnected; the console is live.
-- On reconnect sdrtrunk sends `hello` and `catalog` again; calls in progress restart with a new `call_start`.
-- If no `heartbeat_ack` arrives within 2× the interval, close and reconnect.
+Calls carry the alias **name** and list but not the alias id. The relay therefore keeps an index of the directory in
+memory, by alias list, protocol and talkgroup value, including ranges, and looks up the `to` number and each patched
+talkgroup. The order is the same as sdrtrunk's own: a fully qualified address only matches a fully qualified alias;
+otherwise a DMR alias limited to the call's timeslot, then an exact value, then a range. A call can match several
+talkgroups when talkgroups are patched together.
+
+### Keeping up with upstream
+
+The web API is new and may change. To keep that contained:
+
+- All knowledge of it lives in one namespace, `App\Sdrtrunk`, which turns its messages into our own objects.
+- Unknown message types and fields are ignored.
+- Real messages captured from sdrtrunk are kept as test fixtures. Capturing them again from a newer version shows
+  what changed.
 
 ## 7. Console protocol (browser ↔ relay)
 
-Endpoint `wss://<host>/console`, authenticated as in §5.
+Endpoint `wss://<host>/console`. This protocol is ours, so changes in sdrtrunk's API do not reach the browser code.
+It is written up in `docs/protocol.md` when it is built.
+
+### Signing in
+
+Browsers cannot set headers on a WebSocket, and tokens must not go in URLs. So:
+
+1. The console page POSTs to `/console/ticket` (session + CSRF). Laravel creates a random ticket, stores
+   `console_ticket:<sha256>` → user id in Redis with a 30 s TTL, and returns the ticket.
+2. The browser opens the WebSocket. The relay checks the `Origin` header against `APP_URL`.
+3. The first frame must be `{"type": "auth", "ticket": "…"}` within 5 s. The relay does an async `GETDEL` and either
+   accepts the connection or closes it with code 4401.
+
+When an admin disables a user, Laravel publishes on the relay's Redis channel and the relay closes that user's
+connections.
 
 ### browser → relay
 
@@ -233,20 +250,37 @@ Endpoint `wss://<host>/console`, authenticated as in §5.
 |---|---|
 | `auth` | ticket (first frame only) |
 | `subscribe` | full replacement list of `{talkgroup_id, audio: bool}` for the cards in the active layout. `audio: false` is used for muted cards: activity still shows, no audio is sent. |
-| `activity_scope` | `console` or `all` (whether to receive `decoded: false` calls) |
+| `activity_scope` | `console` (only talkgroups on this layout) or `all` |
 
 ### relay → browser
 
 | Type | Content |
 |---|---|
-| `snapshot` | after auth: instances and their control channels, calls in progress, the last 200 calls for the activity log |
-| `call_start` / `call_update` / `call_end` | as ingest, with relay-wide `call_id`, `instance_id` and the matched `talkgroup_ids` instead of alias UUIDs |
-| `control_channel` | per instance |
+| `snapshot` | after auth: instances and their channels, calls in progress, the last 200 calls for the activity log |
+| `call_start` / `call_update` / `call_end` | relay-wide `call_id`, `instance_id`, matched `talkgroup_ids`, and the call details from §6 |
+| `channel_status` | control channel and channel state, per instance |
 | `instance_status` | online / offline |
 | `catalog_changed` | the directory changed; the page refetches it over HTTP |
-| audio (binary) | same layout as ingest, relay-wide `call_id` |
+| audio (binary) | see below |
 
 The layout and the directory are loaded and saved over normal HTTP, not over the relay.
+
+### Audio frames
+
+sdrtrunk sends one message per 20 ms packet: 50 a second for each call. Passing each one on separately to every
+listener would be the relay's biggest cost, so it collects the packets of a call for up to 40 ms and sends them
+together. P25 Phase 1 audio arrives nine packets at a time, so a call becomes about 6 messages a second.
+
+```
+offset size field
+0      1    message type (0x01 = audio)
+1      4    call_id (u32, big endian)
+5      2    sequence of the first packet (u16, wraps; first packet of the call is 0)
+7      1    packet count n
+8      …    n × (u16 length, Opus packet)
+```
+
+The message is built once per call and sent unchanged to every listener.
 
 ### Slow clients
 
@@ -255,101 +289,93 @@ ReactPHP's connection `write()` returns false once its buffer is full. If a brow
 client that stays over the limit for 30 s is disconnected. The relay sends a WebSocket ping every 30 s and drops
 clients silent for 90 s.
 
-## 8. Subscriptions and the decode filter
+## 8. What sdrtrunk decodes
 
-- The relay keeps, per instance, the union of all connected operators' subscribed alias UUIDs (any card, muted or
-  not, because muted cards still show activity) plus talkgroups marked **always decode**. When the union changes it
-  sends `subscriptions` to that instance, at most once per second.
-- In sdrtrunk, `TrafficChannelManager.isConsoleAllowed()` already asks `ConsoleCardResolver.isAllowed()` before
-  allocating a traffic channel. The service module extends the resolver so a call is allowed when:
-  - the desktop console filter is on and the call resolves to a local card, **or**
-  - the web console is connected and the call resolves to an alias in the remote set, **or**
-  - the instance's decode mode is `all`.
-  With neither the desktop console filter nor the web console active, behaviour is unchanged (allow everything).
-- If the web console disconnects, sdrtrunk keeps the last subscription set for 5 minutes, then reverts to its local
-  rules, so a short outage doesn't drop calls in progress.
-- Tuner bandwidth and channel limits still apply: a subscribed call can be missed if sdrtrunk has no free channel.
+Unmodified sdrtrunk follows every call it can. The earlier design had the relay tell sdrtrunk which talkgroups
+operators were listening to, so that it skipped the rest. That needs a change inside sdrtrunk, so it is dropped.
+
+What this means:
+
+- **Better for operators.** All activity is visible, and adding a card or unmuting one takes effect immediately, even
+  in the middle of a call.
+- **More work for the radio machine.** On a busy system it can run out of traffic channels and miss calls, including
+  ones someone wanted.
+- **sdrtrunk's own settings are the control.** In sdrtrunk, set an alias to **Do Not Follow** to stop it using a
+  channel. Talkgroups with no alias are always followed.
+- **Do Not Monitor silences the web console too.** sdrtrunk sends no live audio for aliases with that priority.
+
+If missed calls turn out to be a problem, the relay could set Do Not Follow through sdrtrunk's API (roadmap). That
+still needs no change to sdrtrunk, but it needs a token that can edit the playlist.
 
 ## 9. Browser audio
 
 - A **Start console** button starts the `AudioContext` (browsers block audio until a user gesture).
-- **Decoding:** WebCodecs `AudioDecoder` with Opus where available; otherwise a WebAssembly Opus decoder (for example
-  `opus-decoder` from the wasm-audio-decoders project, bundled by Vite). Support in Safari to be verified in phase 3.
-- **Mixer:** an AudioWorklet ported from sdrtrunk's `ConsoleAudioEngine`: one voice per call, per-card gain, hard
-  pan L / Both / R, mute, voices on the same side summed, soft limiter, alert tones, level meters posted to the page
-  about 20 times a second. The Java classes (`ConsoleVoice`, `VoiceGain`, `SoftLimiter`, `AlertTone`) are the
-  reference implementation.
+- **Decoding:** WebCodecs `AudioDecoder` with Opus where available, as sdrtrunk's own web page does; otherwise a
+  WebAssembly Opus decoder (for example `opus-decoder` from the wasm-audio-decoders project, bundled by Vite).
+  Support in Safari to be verified in phase 3.
+- **Mixer:** an AudioWorklet with one voice per call, per-card gain, hard pan L / Both / R, mute, voices on the same
+  side summed, soft limiter, alert tones, and level meters posted to the page about 20 times a second. The desktop
+  console's Java classes (`ConsoleAudioEngine`, `ConsoleVoice`, `VoiceGain`, `SoftLimiter`, `AlertTone`) are the
+  reference.
 - **Jitter buffer:** each call starts playing once 200 ms is buffered; if a voice's buffer passes 1 s it skips ahead.
   Calls are short, so clock drift between sdrtrunk and the browser does not accumulate.
-- **Clear audio alert:** learned per card from call metadata in the browser, as on the desktop (3 consecutive
-  encrypted calls, Auto / Always / Never override), and stored in the layout.
+- **Clear audio alert:** learned per card from call metadata in the browser (3 consecutive encrypted calls, with an
+  Auto / Always / Never override), and stored in the layout.
 - HTTPS is required for AudioWorklet and WebCodecs; production is always TLS, and local development needs a TLS
   host too (for example Herd or Valet with `secure`), since `localhost` is the only plain-HTTP exception.
 
 ## 10. UI
 
-- **Admin:** users (invite, role, disable), instances (add, rotate token, disable, decode mode, status), talkgroup
-  directory (search, always-decode flag).
+- **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status), talkgroup
+  directory (search, sync now).
 - **Operator:** console page; layout editor (groups, cards, drag to reorder, pick talkgroups from the directory);
   import a desktop `.console.json`; switch between saved layouts; per-browser preferences (theme, output device
   where the browser allows it).
-- **Visual design:** the desktop's direction C (dense group columns, control channel strip, activity log) with the
+- **Visual design:** the desktop console's direction C (dense group columns, channel strip, activity log) with the
   icon mute button and the L/B/R segmented control. Mockups: https://claude.ai/artifact/RbFMWcUYnqkm8DfLkdYwRV
+- **Channel strip:** shows what `channels.status` gives: name, system, site, frequency and state. The extra detail in
+  the desktop console, such as NAC and decoded site, is not in sdrtrunk's channel status.
 - The console page must work on a tablet; a phone layout is roadmap.
 
-## 11. sdrtrunk side
+## 11. Deployment
 
-Lives in the sdrtrunk fork, in a new package `io.github.dsheirer.console.remote`, next to the desktop console.
-
-- **Connection:** the JDK's built-in `java.net.http.WebSocket` (supports custom headers; no new dependency).
-- **Inputs:** the same taps as the desktop console: `ChannelProcessingManager.addAudioSegmentListener` and
-  `addDecodeEventListener`. Each non-duplicate `AudioSegment` becomes a call; audio buffers are read as they are
-  added, encoded and sent. Linked segments keep the same `call_id`.
-- **Encoder:** Concentus (`io.github.jaredmdobson:concentus:1.0.2`, BSD licence), one encoder per active call.
-- **Catalog:** built from the loaded playlist's aliases (uuid, name, colour, icon, group, identifiers); resent when
-  the playlist changes.
-- **Filter:** extends `ConsoleCardResolver` as in §8.
-- **Preferences:** enable, server URL, token. A connection status indicator in the console window header and in the
-  main window.
-- **Tests** must use temporary directories and never touch the user's `~/SDRTrunk` folder.
-
-## 12. Deployment
-
-- Forge site with Let's Encrypt. nginx adds `location /ingest` and `location /console` proxying to
-  `127.0.0.1:6006` with the WebSocket upgrade headers, `X-Forwarded-For`, and a read timeout above the 30 s
-  heartbeat.
+- Forge site with Let's Encrypt. nginx adds `location /console` proxying to `127.0.0.1:6006` with the WebSocket
+  upgrade headers, `X-Forwarded-For`, and a read timeout above the 30 s heartbeat. The ticket endpoint
+  `/console/ticket` stays with PHP-FPM, so the location must match `/console` exactly, and the console page itself is
+  served from another path.
 - Forge daemons: `php artisan console:relay`, Horizon, Reverb.
-- The deploy script restarts the relay (`php artisan console:relay:restart`, a Redis signal, or a supervisor
-  restart). sdrtrunk and browsers reconnect automatically.
-- One relay process holds all live state. That covers dozens of operators comfortably: ten calls to 50 operators is
-  about 3,000 small messages a second. ReactPHP's default `stream_select` loop is limited to 1,024 connections;
-  installing `ext-event` lifts that if ever needed. Running several relay processes is roadmap.
+- The private link to the radio machine (§5) is set up on the VPS outside Forge.
+- The deploy script restarts the relay. It and the browsers reconnect automatically.
+- One relay process holds all live state. Ten calls at once to 50 operators is about 3,000 small messages a second,
+  to be confirmed by the load test in phase 5. ReactPHP's default `stream_select` loop is limited to 1,024
+  connections; installing `ext-event` lifts that if ever needed.
 
-## 13. Testing
+## 12. Testing
 
-- **Simulator:** `php artisan console:simulate` connects to the relay as a fake sdrtrunk instance and plays calls from
-  Opus fixture files on chosen talkgroups. Used for development without a radio and for load testing.
-- **Pest** for the Laravel app and relay message handling (protocol handlers tested with fake connections).
+- **Simulator:** `php artisan console:simulate` runs a stand-in for sdrtrunk's web API: it answers the requests in §6
+  and plays calls from Opus fixture files. The relay connects to it as it would to sdrtrunk. Used for development
+  without a radio and for load testing.
+- **Fixtures:** messages captured from a real sdrtrunk, used by the tests of `App\Sdrtrunk` and by the simulator.
+- **Pest** for the Laravel app and relay message handling (handlers tested with fake connections).
 - **Pest browser tests** for the console page: connect, subscribe, receive a simulated call, card lights up.
-- **JUnit** in sdrtrunk for frame encoding, call tracking and the filter.
-- **End to end:** sdrtrunk with a recording tuner replaying a baseband recording into a local relay.
+- **End to end:** a stock sdrtrunk nightly build with its own data folder, playing a recording into a local relay.
 
-## 14. Phases
+## 13. Phases
 
 | Phase | Scope |
 |---|---|
-| 0 | Repo setup: Laravel Livewire starter kit, roles, admin user management, registration disabled, Pint, Pest, CI, Forge deployment notes. |
-| 1 | Relay skeleton (ported from OMS): `/ingest` with instance tokens, `hello`, heartbeat, `catalog` → directory sync job. Admin instance pages. sdrtrunk module: preferences, connect, catalog. `docs/protocol.md` written. |
-| 2 | Calls and metadata: `call_*` and `control_channel` frames, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log. Simulator. |
-| 3 | Audio: Concentus encoding in sdrtrunk, binary frames, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
-| 4 | Layout editor, desktop layout import, subscriptions → decode filter in sdrtrunk, always-decode flag, decode mode. |
+| 0 | Done. Laravel Livewire starter kit, roles, admin user management, registration disabled, Pint, Pest, CI, Forge deployment notes. |
+| 1 | Connect to sdrtrunk: capture fixtures from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
+| 2 | Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
+| 3 | Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
+| 4 | Layout editor and desktop layout import. |
 | 5 | Hardening: slow client handling, rate limits, reconnect behaviour, status page (connected clients, bandwidth, active calls), load test with the simulator, first production deploy. |
 
-## 15. Roadmap
+## 14. Roadmap
 
-- Per-user or per-role talkgroup permissions (the relay already filters subscriptions, so it enforces them there).
-- Unaliased talkgroups in the directory, created as they are heard.
+- Per-user or per-role talkgroup permissions (the relay already routes by subscription, so it enforces them there).
+- Managing sdrtrunk's Do Not Follow setting from this app (§8).
+- Talkgroups without an alias in the directory, created as they are heard.
 - Several instances on the same system: merged directory entries and cross-instance duplicate suppression.
 - Phone layout; installable web app.
 - Several relay processes (sharding by instance) if one is ever not enough.
-- Headless sdrtrunk, for running the decoder on a server without a desktop session.

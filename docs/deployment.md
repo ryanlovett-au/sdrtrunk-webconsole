@@ -91,14 +91,14 @@ Further users are invited from **Administration → Users**. Invitation links la
 | Relay | Forge daemon: `php artisan console:relay` | phase 1 |
 | Reverb | Forge daemon: `php artisan reverb:start` | phase 2 |
 
-## nginx (phase 1 onwards)
+## nginx (phase 2 onwards)
 
 The relay listens on `127.0.0.1:6006` and nginx terminates TLS for it. Add to the site's nginx configuration, as
 OMS does for its device socket:
 
 ```nginx
-# sdrtrunk instances (/ingest) and operator consoles (/console)
-location ~ ^/(ingest|console)$ {
+# Operator consoles
+location = /console {
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header Upgrade $http_upgrade;
@@ -114,6 +114,12 @@ location ~ ^/(ingest|console)$ {
 ```
 
 Reverb's browser endpoint (`/app` → `127.0.0.1:6005`) is added in phase 2.
+
+## Link to sdrtrunk (phase 1 onwards)
+
+The relay connects out to sdrtrunk's web server, so nginx is not involved. The VPS needs a private link to the radio
+machine, such as WireGuard, ZeroTier or an SSH reverse tunnel. Never open sdrtrunk's web server to the internet. See
+[design.md §5](design.md#5-connecting-to-sdrtrunk).
 
 ## Local development
 
