@@ -1,0 +1,456 @@
+/*
+ * The console page. Colours and proportions follow the sdrtrunk desktop console (console.css there), so that the two
+ * look the same. The colours of a card depend on its talkgroup and are set on the card, see console/colors.ts.
+ */
+
+.console {
+    --console-bg: #cdd3db;
+    --console-text: #10233a;
+    --console-text-secondary: #4a5868;
+    --console-focus: #14365e;
+    --console-header-bg: #0f2440;
+    --console-header-text: #ffffff;
+    --console-header-secondary: #c3d0de;
+    --console-strip-bg: #e4e8ed;
+    --console-strip-border: #aeb7c2;
+    --console-chip-bg: #ffffff;
+    --console-dot-searching: #d98a1c;
+    --console-dot-locked: #1e9e6e;
+    --console-dot-stopped: #8a96a3;
+    --console-warning-bg: #fff4e0;
+    --console-warning-border: #d98a1c;
+    --console-group-bg: #e4e8ed;
+    --console-group-border: #9aa5b2;
+    --console-group-header-bg: #14365e;
+    --console-group-header-text: #ffffff;
+    --console-group-active: #ffc069;
+    --console-pill-idle-bg: #dde2e8;
+    --console-pill-idle-text: #4a5868;
+    --console-pill-live-bg: #10233a;
+    --console-pill-live-text: #ffffff;
+    --console-pill-hang-bg: #ffffff;
+    --console-pill-hang-text: #10233a;
+    --console-log-bg: #ffffff;
+    --console-log-header-bg: #e4e8ed;
+    --console-log-row-border: #e4e8ed;
+    --console-log-audio: #1e7a55;
+    --console-log-encrypted: #5b3fb8;
+    --console-log-off-console: #5f6b78;
+
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    background: var(--console-bg);
+    color: var(--console-text);
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+.dark .console {
+    --console-bg: #0b0e13;
+    --console-text: #e6edf3;
+    --console-text-secondary: #9fb0c0;
+    --console-focus: #ffc069;
+    --console-header-bg: #11161d;
+    --console-header-text: #e6edf3;
+    --console-header-secondary: #9fb0c0;
+    --console-strip-bg: #11161d;
+    --console-strip-border: #222a35;
+    --console-chip-bg: #161c24;
+    --console-dot-searching: #ffb547;
+    --console-dot-locked: #5ee0b5;
+    --console-dot-stopped: #6b7785;
+    --console-warning-bg: #2a2112;
+    --console-warning-border: #ffb547;
+    --console-group-bg: #11161d;
+    --console-group-border: #222a35;
+    --console-group-header-bg: #18202a;
+    --console-group-header-text: #e6edf3;
+    --console-pill-idle-bg: #232b36;
+    --console-pill-idle-text: #9fb0c0;
+    --console-pill-live-bg: #0b0e13;
+    --console-pill-live-text: #e6edf3;
+    --console-pill-hang-bg: #e6edf3;
+    --console-pill-hang-text: #0b0e13;
+    --console-log-bg: #11161d;
+    --console-log-header-bg: #18202a;
+    --console-log-row-border: #222a35;
+    --console-log-audio: #5ee0b5;
+    --console-log-encrypted: #b794f6;
+    --console-log-off-console: #8593a3;
+}
+
+.console :focus-visible {
+    outline: 2px solid var(--console-focus);
+    outline-offset: 1px;
+}
+
+.console-header :focus-visible,
+.console-group-header:focus-visible,
+.console-log-title :focus-visible {
+    outline-color: #ffc069;
+}
+
+.console-mono {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.console-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 20px;
+    padding: 8px 20px;
+    background: var(--console-header-bg);
+    color: var(--console-header-text);
+}
+
+.console-title {
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.console-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--console-header-secondary);
+}
+
+.console-nav {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-left: auto;
+}
+
+.console-nav a,
+.console-nav button {
+    padding: 6px 0;
+    color: var(--console-header-secondary);
+    cursor: pointer;
+}
+
+.console-nav a:hover,
+.console-nav button:hover {
+    color: var(--console-header-text);
+}
+
+.console-clock {
+    min-width: 8ch;
+    font-size: 24px;
+    text-align: right;
+}
+
+.console-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--console-dot-searching);
+}
+
+.console-dot[data-state='locked'] {
+    background: var(--console-dot-locked);
+}
+
+.console-dot[data-state='stopped'] {
+    background: var(--console-dot-stopped);
+}
+
+.console-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--console-strip-border);
+    background: var(--console-strip-bg);
+}
+
+.console-strip-title {
+    margin-right: 4px;
+    font-weight: 600;
+}
+
+.console-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 12px;
+    border: 1px solid var(--console-strip-border);
+    border-radius: 4px;
+    background: var(--console-chip-bg);
+}
+
+.console-secondary {
+    color: var(--console-text-secondary);
+}
+
+.console-notice {
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--console-warning-border);
+    background: var(--console-warning-bg);
+}
+
+.console-main {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 20px;
+}
+
+.console-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    grid-auto-flow: dense;
+    align-items: start;
+    gap: 12px;
+}
+
+.console-group {
+    overflow: hidden;
+    border: 1px solid var(--console-group-border);
+    border-radius: 4px;
+    background: var(--console-group-bg);
+}
+
+.console-group-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px 12px;
+    background: var(--console-group-header-bg);
+    color: var(--console-group-header-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.console-group-name {
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.console-group-active {
+    margin-left: auto;
+    color: var(--console-group-active);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.console-chevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    transition: rotate 120ms;
+}
+
+.console-group-header[aria-expanded='false'] .console-chevron {
+    rotate: -90deg;
+}
+
+.console-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+    gap: 6px;
+    padding: 8px;
+}
+
+.console-group-empty {
+    padding: 10px 12px;
+    color: var(--console-text-secondary);
+}
+
+.console-card {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 2px solid var(--card-border);
+    border-radius: 4px;
+    background: var(--card-fill);
+    color: var(--card-text);
+}
+
+.console-card-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.console-card-name {
+    flex: 1;
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.console-card-number,
+.console-card-site,
+.console-card-recent {
+    overflow: hidden;
+    color: var(--card-sub);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.console-card-number {
+    max-width: 45%;
+}
+
+.console-card-site {
+    margin-left: auto;
+}
+
+.console-card-recent {
+    min-height: 1.35em;
+    font-size: 11px;
+}
+
+.console-card-talker {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.console-pill {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: var(--console-pill-idle-bg);
+    color: var(--console-pill-idle-text);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.console-card[data-state='active'] .console-pill,
+.console-card[data-state='encrypted'] .console-pill {
+    background: var(--console-pill-live-bg);
+    color: var(--console-pill-live-text);
+}
+
+.console-card[data-state^='hang'] .console-pill {
+    background: var(--console-pill-hang-bg);
+    color: var(--console-pill-hang-text);
+}
+
+.console-log {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    height: 30dvh;
+    margin: 0 20px 16px;
+    overflow: hidden;
+    border: 1px solid var(--console-group-border);
+    border-radius: 4px;
+    background: var(--console-log-bg);
+}
+
+.console-log-title {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 6px 12px;
+    background: var(--console-group-header-bg);
+    color: var(--console-group-header-text);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.console-segments {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid #5c7899;
+    border-radius: 3px;
+    font-size: 12px;
+}
+
+.console-segments button {
+    padding: 3px 10px;
+    cursor: pointer;
+}
+
+.console-segments button[aria-pressed='true'] {
+    background: var(--console-group-header-text);
+    color: var(--console-group-header-bg);
+}
+
+.console-log-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.console-log table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.console-log th {
+    position: sticky;
+    top: 0;
+    padding: 4px 12px;
+    background: var(--console-log-header-bg);
+    font-weight: 600;
+    text-align: left;
+}
+
+.console-log td {
+    padding: 4px 12px;
+    border-top: 1px solid var(--console-log-row-border);
+    white-space: nowrap;
+}
+
+.console-log-talkgroup {
+    font-weight: 600;
+}
+
+.console-log tr[data-off-console='true'] td {
+    color: var(--console-log-off-console);
+    font-weight: 400;
+}
+
+.console-log [data-status='RX'] {
+    color: var(--console-log-audio);
+    font-weight: 600;
+}
+
+.console-log [data-status='ENCRYPTED'] {
+    color: var(--console-log-encrypted);
+    font-weight: 600;
+}
+
+@media (width < 640px) {
+    .console-header,
+    .console-strip,
+    .console-notice,
+    .console-main {
+        padding-inline: 12px;
+    }
+
+    .console-log {
+        margin-inline: 12px;
+    }
+
+    .console-clock {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .console-chevron {
+        transition: none;
+    }
+}

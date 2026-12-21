@@ -1,6 +1,6 @@
 # SDRTrunk Web Console — Design
 
-Status: phases 0 and 1 are built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
+Status: phases 0 to 2 are built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
 added in December 2026. The earlier design needed a custom module inside sdrtrunk.
 
 Repository: `ryanlovett-au/sdrtrunk-webconsole` on GitHub.
@@ -92,7 +92,8 @@ OMS (`~/Code/General/oms`) already runs this kind of daemon for its device agent
 
 - `app/Console/Commands/WebSocketServer.php`: raw ReactPHP socket server, RFC 6455 handshake via `ServerNegotiator`,
   `MessageBuffer` frame parsing, ping/pong handling. Used for `/console`.
-- Handshake rate limiting per source IP (using `X-Forwarded-For` from nginx).
+- Handshake rate limiting per source IP, using the `X-Real-IP` that nginx sets. A browser can add its own entries to
+  `X-Forwarded-For`, but can't choose this one.
 - Heartbeat every 30 s and a reaper that drops connections silent for 90 s.
 - Laravel → daemon commands over a Redis pub/sub channel, subscribed with a lazy `clue/redis-react` client, with the
   phpredis key prefix handled.
@@ -234,42 +235,12 @@ The web API is new and may change. To keep that contained:
 
 ## 7. Console protocol (browser ↔ relay)
 
-Endpoint `wss://<host>/console`. This protocol is ours, so changes in sdrtrunk's API do not reach the browser code.
-It is written up in `docs/protocol.md` when it is built.
+Endpoint `wss://<host>/console`, JSON messages plus binary audio on one WebSocket. This protocol is ours, so changes in
+sdrtrunk's API do not reach the browser code. It is described in [protocol.md](protocol.md): connecting with a one-time
+ticket, subscribing to the talkgroups on the layout, and what the relay sends. The layout and the directory are loaded
+and saved over normal HTTP, not over the relay.
 
-### Signing in
-
-Browsers cannot set headers on a WebSocket, and tokens must not go in URLs. So:
-
-1. The console page POSTs to `/console/ticket` (session + CSRF). Laravel creates a random ticket, stores
-   `console_ticket:<sha256>` → user id in Redis with a 30 s TTL, and returns the ticket.
-2. The browser opens the WebSocket. The relay checks the `Origin` header against `APP_URL`.
-3. The first frame must be `{"type": "auth", "ticket": "…"}` within 5 s. The relay does an async `GETDEL` and either
-   accepts the connection or closes it with code 4401.
-
-When an admin disables a user, Laravel publishes on the relay's Redis channel and the relay closes that user's
-connections.
-
-### browser → relay
-
-| Type | Content |
-|---|---|
-| `auth` | ticket (first frame only) |
-| `subscribe` | full replacement list of `{talkgroup_id, audio: bool}` for the cards in the active layout. `audio: false` is used for muted cards: activity still shows, no audio is sent. |
-| `activity_scope` | `console` (only talkgroups on this layout) or `all` |
-
-### relay → browser
-
-| Type | Content |
-|---|---|
-| `snapshot` | after auth: instances and their channels, calls in progress, the last 200 calls for the activity log |
-| `call_start` / `call_update` / `call_end` | relay-wide `call_id`, `instance_id`, matched `talkgroup_ids`, and the call details from §6 |
-| `channel_status` | control channel and channel state, per instance |
-| `instance_status` | online / offline |
-| `catalog_changed` | the directory changed; the page refetches it over HTTP |
-| audio (binary) | see below |
-
-The layout and the directory are loaded and saved over normal HTTP, not over the relay.
+The part below, for audio, is still to be built.
 
 ### Audio frames
 
@@ -292,8 +263,7 @@ The message is built once per call and sent unchanged to every listener.
 
 ReactPHP's connection `write()` returns false once its buffer is full. If a browser's outgoing buffer exceeds 256 KB
 (several seconds of audio), the relay drops audio frames for it, keeping JSON events, until the `drain` event. A
-client that stays over the limit for 30 s is disconnected. The relay sends a WebSocket ping every 30 s and drops
-clients silent for 90 s.
+client that stays over the limit for 30 s is disconnected.
 
 ## 8. What sdrtrunk decodes
 
@@ -336,6 +306,8 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 
 - **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status), talkgroup
   directory (search, sync now).
+- **Until there is a layout editor**, everyone gets the same layout: a card for every talkgroup, grouped by the alias
+  groups in sdrtrunk. Each operator can collapse groups, which then only show the cards with activity.
 - **Operator:** console page; layout editor (groups, cards, drag to reorder, pick talkgroups from the directory);
   import a desktop `.console.json`; switch between saved layouts; per-browser preferences (theme, output device
   where the browser allows it).
@@ -366,7 +338,10 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 - **Capturing again:** no radio is needed. A stock sdrtrunk started with its own `user.home` and preference store can
   play a generated FM recording as a tuner, which produces real calls and real Opus audio.
 - **Pest** for the Laravel app and relay message handling (handlers tested with fake connections).
-- **Pest browser tests** for the console page: connect, subscribe, receive a simulated call, card lights up.
+- **Vitest** for the parts of the console page that don't need a browser: what a call does to the cards and the log,
+  and that text stays readable on every talkgroup colour. `npm test` also checks the types.
+- **Pest browser tests** for the console page: connect, subscribe, receive a simulated call, card lights up. To be
+  added in phase 3, when the page has controls to test.
 - **End to end:** a stock sdrtrunk nightly build with its own data folder, playing a recording into a local relay.
 
 ## 13. Phases
@@ -375,7 +350,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 |---|---|
 | 0 | Done. Laravel Livewire starter kit, roles, admin user management, registration disabled, Pint, Pest, CI, Forge deployment notes. |
 | 1 | Done. Connect to sdrtrunk: capture messages from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
-| 2 | Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
+| 2 | Done. Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
 | 3 | Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
 | 4 | Layout editor and desktop layout import. |
 | 5 | Hardening: slow client handling, rate limits, reconnect behaviour, status page (connected clients, bandwidth, active calls), load test with the simulator, first production deploy. |

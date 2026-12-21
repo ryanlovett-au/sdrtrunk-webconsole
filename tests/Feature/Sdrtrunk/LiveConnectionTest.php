@@ -132,7 +132,7 @@ class LiveConnectionTest extends TestCase
             new Connector($this->loop),
             $url ?? $this->simulator->url(),
             $token,
-            $topics,
+            array_fill_keys($topics, []),
             function (InstanceStatus $status, ?string $detail): void {
                 $this->statuses[] = [$status, $detail];
             },

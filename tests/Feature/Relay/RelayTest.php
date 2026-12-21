@@ -6,7 +6,10 @@ use App\Enums\InstanceStatus;
 use App\Jobs\RecordInstanceStatus;
 use App\Jobs\SyncDirectory;
 use App\Models\Instance;
+use App\Models\Talkgroup;
+use App\Relay\ConsoleClient;
 use App\Relay\Relay;
+use App\Relay\Switchboard;
 use App\Sdrtrunk\Simulator;
 use Closure;
 use Illuminate\Bus\UniqueLock;
@@ -16,6 +19,7 @@ use Ratchet\Client\Connector;
 use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\StreamSelectLoop;
+use Tests\Fixtures\FakeConnection;
 use Tests\TestCase;
 
 class RelayTest extends TestCase
@@ -28,6 +32,8 @@ class RelayTest extends TestCase
 
     private Relay $relay;
 
+    private Switchboard $switchboard;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -36,7 +42,7 @@ class RelayTest extends TestCase
         $this->loop = new StreamSelectLoop;
         Loop::set($this->loop);
         $this->simulator = new Simulator($this->loop, '127.0.0.1:0');
-        $this->relay = new Relay($this->loop, new Connector($this->loop), fn (string $line) => null);
+        $this->relay = new Relay($this->loop, new Connector($this->loop), $this->switchboard = new Switchboard, fn (string $line) => null);
     }
 
     protected function tearDown(): void
@@ -73,6 +79,28 @@ class RelayTest extends TestCase
         $this->runFor(0.5);
 
         $this->assertSame(2, $this->syncs());
+    }
+
+    public function test_calls_reach_a_browser_with_their_talkgroup(): void
+    {
+        $instance = $this->createInstance();
+        $talkgroup = Talkgroup::factory()->for($instance)->create([
+            'alias_list' => 'Demo County',
+            'identifiers' => [['type' => 'talkgroup', 'protocol' => 'NBFM', 'value' => 101]],
+        ]);
+        $instance->forceFill(['directory_synced_at' => now()])->save();
+
+        $connection = new FakeConnection;
+        $this->switchboard->addClient($client = new ConsoleClient(1, $connection));
+        $this->switchboard->subscribe($client, [$talkgroup->id => true], false);
+
+        $this->relay->reload();
+        $this->runUntil(fn (): bool => $connection->messages('call') !== []);
+
+        $call = $connection->messages('call')[0]['call'];
+        $this->assertSame([$talkgroup->id], $call['talkgroup_ids']);
+        $this->assertSame(155025000, $call['frequency']);
+        $this->assertSame('Fire', last($connection->messages('instance'))['instance']['channels'][0]['name']);
     }
 
     public function test_reload_only_replaces_connections_that_changed(): void

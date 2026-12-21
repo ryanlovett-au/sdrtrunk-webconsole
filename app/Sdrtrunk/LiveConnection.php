@@ -48,7 +48,7 @@ class LiveConnection
     private bool $stopped = false;
 
     /**
-     * @param  list<string>  $topics
+     * @param  array<string, array<string, mixed>>  $topics  the parameters of each topic to subscribe to
      * @param  Closure(InstanceStatus, ?string): void  $onStatus
      * @param  Closure(string, array<string, mixed>): void  $onData  receives the topic and the message's data
      * @param  Closure(string): void|null  $onBinary  receives audio frames
@@ -125,8 +125,10 @@ class LiveConnection
                 : new ApiException(__('The connection was lost.')));
         });
 
-        foreach ($this->topics as $index => $topic) {
-            $this->send(['op' => 'subscribe', 'sub' => $index + 1, 'topic' => $topic, 'params' => (object) []]);
+        $sub = 0;
+
+        foreach ($this->topics as $topic => $params) {
+            $this->send(['op' => 'subscribe', 'sub' => ++$sub, 'topic' => $topic, 'params' => (object) $params]);
         }
 
         $this->pingTimer = $this->loop->addPeriodicTimer(self::PING_INTERVAL, function (): void {

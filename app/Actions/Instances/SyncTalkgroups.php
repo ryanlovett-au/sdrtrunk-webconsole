@@ -4,6 +4,7 @@ namespace App\Actions\Instances;
 
 use App\Models\Instance;
 use App\Models\Talkgroup;
+use App\Relay\RelayControl;
 use App\Sdrtrunk\Alias;
 use App\Sdrtrunk\ApiException;
 use Illuminate\Support\Collection;
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\DB;
 
 class SyncTalkgroups
 {
+    public function __construct(private readonly RelayControl $relay) {}
+
     /**
      * Make an instance's talkgroups match the aliases in its sdrtrunk.
      *
@@ -53,6 +56,8 @@ class SyncTalkgroups
 
             $instance->forceFill(['sdrtrunk_version' => $version, 'directory_synced_at' => now()])->save();
         });
+
+        $this->relay->instancesChanged();
 
         return $aliases->count();
     }

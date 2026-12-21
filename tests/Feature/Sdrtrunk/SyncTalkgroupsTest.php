@@ -6,6 +6,7 @@ use App\Actions\Instances\SyncTalkgroups;
 use App\Jobs\SyncDirectory;
 use App\Models\Instance;
 use App\Models\Talkgroup;
+use App\Relay\RelayControl;
 use App\Sdrtrunk\ApiException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
@@ -22,6 +23,7 @@ class SyncTalkgroupsTest extends TestCase
     {
         parent::setUp();
 
+        $this->mock(RelayControl::class)->shouldReceive('instancesChanged')->byDefault();
         $this->instance = Instance::factory()->create();
     }
 

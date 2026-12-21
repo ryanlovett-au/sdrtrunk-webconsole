@@ -11,19 +11,31 @@ use Closure;
 use Ratchet\Client\Connector;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
+use Throwable;
 
 /**
- * Holds the connections to every enabled sdrtrunk.
+ * Holds the connections to every enabled sdrtrunk, and passes what they report to the switchboard.
  */
 class Relay
 {
-    private const array TOPICS = ['playlist'];
+    private const array TOPICS = [
+        // Progress messages only say that a call is still going on
+        'calls' => ['progressIntervalMs' => 0],
+        'channels.status' => [],
+        'playlist' => [],
+    ];
 
     /** Aliases are often edited several at a time, so a sync waits for the changes to settle */
     private const float SYNC_DELAY = 2;
 
     /** @var array<string, array{address: string, connection: LiveConnection}> by instance id */
     private array $connections = [];
+
+    /** @var array<string, string> names the switchboard has, by instance id */
+    private array $names = [];
+
+    /** @var array<string, int|null> when the talkgroups that the switchboard has were synced, by instance id */
+    private array $syncedAt = [];
 
     /** @var array<string, array{InstanceStatus, ?string}> last status by instance id */
     private array $statuses = [];
@@ -37,6 +49,7 @@ class Relay
     public function __construct(
         private readonly LoopInterface $loop,
         private readonly Connector $connector,
+        private readonly Switchboard $switchboard,
         private readonly Closure $log,
     ) {}
 
@@ -57,6 +70,18 @@ class Relay
             if (($this->connections[$id]['address'] ?? null) !== $address) {
                 $this->disconnect($id);
                 $this->connect($instance, $address);
+            }
+
+            if (($this->names[$id] ?? null) !== $instance->name) {
+                $this->names[$id] = $instance->name;
+                $this->switchboard->setInstance($id, $instance->name);
+            }
+
+            $syncedAt = $instance->directory_synced_at?->getTimestamp();
+
+            if (($this->syncedAt[$id] ?? null) !== $syncedAt) {
+                $this->syncedAt[$id] = $syncedAt;
+                $this->switchboard->setIndex($id, new TalkgroupIndex($instance->talkgroups()->current()->get()));
             }
         }
     }
@@ -83,11 +108,7 @@ class Relay
             $instance->api_token,
             self::TOPICS,
             onStatus: fn (InstanceStatus $status, ?string $detail) => $this->statusChanged($id, $name, $status, $detail),
-            onData: function (string $topic, array $data) use ($id): void {
-                if ($topic === 'playlist' && preg_match('/^(alias\.|playlist\.reloaded$)/', (string) ($data['type'] ?? '')) === 1) {
-                    $this->requestSync($id);
-                }
-            },
+            onData: fn (string $topic, array $data) => $this->received($id, $topic, $data),
         );
 
         $this->connections[$id] = ['address' => $address, 'connection' => $connection];
@@ -106,13 +127,42 @@ class Relay
             $this->loop->cancelTimer($this->syncs[$id]);
         }
 
-        unset($this->connections[$id], $this->syncs[$id], $this->statuses[$id]);
+        unset($this->connections[$id], $this->syncs[$id], $this->statuses[$id], $this->names[$id], $this->syncedAt[$id]);
+        $this->switchboard->removeInstance($id);
 
         RecordInstanceStatus::dispatch($id, InstanceStatus::Offline, null, $this->milliseconds());
     }
 
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function received(string $id, string $topic, array $data): void
+    {
+        try {
+            match ($topic) {
+                'calls' => $this->switchboard->callData($id, $data),
+                'channels.status' => $this->switchboard->channelData($id, $data),
+                'playlist' => $this->playlistChanged($id, (string) ($data['type'] ?? '')),
+                default => null,
+            };
+        } catch (Throwable $e) {
+            // A message this app doesn't understand must not end the relay
+            report($e);
+            ($this->log)("A {$topic} message from sdrtrunk was not understood: {$e->getMessage()}");
+        }
+    }
+
+    private function playlistChanged(string $id, string $type): void
+    {
+        if (str_starts_with($type, 'alias.') || $type === 'playlist.reloaded') {
+            $this->requestSync($id);
+        }
+    }
+
     private function statusChanged(string $id, string $name, InstanceStatus $status, ?string $detail): void
     {
+        $this->switchboard->setOnline($id, $status === InstanceStatus::Online);
+
         // Retries usually fail for the same reason, which needs recording only once
         if (($this->statuses[$id] ?? null) === [$status, $detail]) {
             return;

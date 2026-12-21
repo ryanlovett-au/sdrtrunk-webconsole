@@ -11,9 +11,9 @@
             </flux:sidebar.header>
 
             <flux:sidebar.nav>
-                <flux:sidebar.group :heading="__('Console')" class="grid">
-                    <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
-                        {{ __('Dashboard') }}
+                <flux:sidebar.group class="grid">
+                    <flux:sidebar.item icon="squares-2x2" :href="route('dashboard')">
+                        {{ __('Console') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>
 

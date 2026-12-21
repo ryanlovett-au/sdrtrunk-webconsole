@@ -6,6 +6,7 @@ use App\Enums\Role;
 use App\Livewire\Admin\Users;
 use App\Models\User;
 use App\Notifications\UserInvitation;
+use App\Relay\RelayControl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -119,6 +120,7 @@ class UsersTest extends TestCase
     public function test_admin_can_disable_and_enable_a_user(): void
     {
         $operator = User::factory()->create();
+        $this->mock(RelayControl::class)->shouldReceive('disconnectUser')->once()->withArgs(fn (User $user): bool => $user->is($operator));
 
         $this->actingAs(User::factory()->admin()->create());
 

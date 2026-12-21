@@ -1,0 +1,99 @@
+# Console protocol
+
+How the console page in a browser talks to the relay (`php artisan console:relay`). The other side of the relay, its
+connection to sdrtrunk, uses sdrtrunk's own API and is described in [design.md §6](design.md#6-what-the-relay-uses-from-sdrtrunk).
+
+| Part | Code |
+|---|---|
+| Relay | `App\Relay\ConsoleServer` (connections), `App\Relay\Switchboard` (what is sent to whom) |
+| Browser | `resources/js/console/connection.ts`, message types in `types.ts` |
+
+## Connecting
+
+1. The page POSTs to `/console/ticket` with its session and CSRF token, and gets `{"ticket": "…"}`. A ticket works
+   once, within 30 seconds. Redis only holds its SHA-256 hash.
+2. The page opens a WebSocket to `/console` on the app's address, where nginx passes it to the relay. In development
+   `RELAY_PUBLIC_URL` points straight at the relay.
+3. The relay refuses the request before it becomes a WebSocket when the `Origin` isn't the app (403), the path is
+   another one (404), or the address made more than 60 attempts in a minute (429).
+4. The first message has to be `auth`, within 5 seconds. The relay answers with `ready`.
+5. The page sends `subscribe`. The relay answers with `calls`, and from then on sends each change.
+
+After losing the connection the page starts again with a new ticket, waiting 1 second at first and up to 30.
+
+All messages are JSON text with a `type`. Both sides ignore types they don't know.
+
+## Browser → relay
+
+| Type | Content |
+|---|---|
+| `auth` | `ticket` |
+| `subscribe` | `talkgroups`: a list of `{id, audio}`, one for each card. `calls`: `cards` for the calls of those talkgroups, or `all` for every call. Replaces the previous subscription. |
+| `ping` | Sent every 25 seconds. When nothing at all arrives before the next one, the page treats the connection as dead. |
+
+`audio` says whether to send the talkgroup's audio. It is stored but has no effect until phase 3.
+
+## Relay → browser
+
+| Type | Content |
+|---|---|
+| `ready` | `instances`: every sdrtrunk, see below |
+| `calls` | `calls`: active calls and recent ones that match the subscription, oldest first. Replaces what the page had. |
+| `call` | `call`: a call that is new or changed. It has the same `id` until it ends, with `active` false in its last message. |
+| `call_removed` | `id`: forget this call. It was a duplicate, or turned out to be for a talkgroup the page didn't ask for. |
+| `instance` | `instance`: new or changed |
+| `instance_removed` | `instance_id` |
+| `directory_changed` | `instance_id`: the talkgroups changed. The page loads its layout again over HTTP. |
+| `pong` | answer to `ping` |
+
+### Call
+
+```json
+{
+    "id": 42,
+    "instance_id": "01a2…",
+    "talkgroup_ids": ["01a2…"],
+    "active": true,
+    "started_at": 1797849194547,
+    "duration_ms": 5696,
+    "encrypted": false,
+    "to": {"value": 101, "label": "00101", "alias": "Fire Dispatch"},
+    "patched": [],
+    "from": {"value": 5550001, "label": "5550001", "alias": "Engine 1"},
+    "protocol": "APCO25",
+    "system": "Demo",
+    "site": "Site 1",
+    "frequency": 155025000
+}
+```
+
+`id` is unique while the relay runs. `talkgroup_ids` has several entries when talkgroups are patched together, and none
+when the talkgroup isn't in the directory. `started_at` is in milliseconds, on the clock of the machine with sdrtrunk.
+
+The relay keeps the last 200 calls in memory. When it loses an sdrtrunk, it ends that sdrtrunk's calls, because it
+won't hear how they end.
+
+### Instance
+
+```json
+{
+    "id": "01a2…",
+    "name": "Home",
+    "online": true,
+    "channels": [{"key": "1", "name": "Control", "system": "Demo", "site": "Site 1", "frequency": 413312500, "decoder": "P25_PHASE1", "state": "CONTROL"}]
+}
+```
+
+`channels` are those set up in sdrtrunk. The traffic channels it opens for each call are left out.
+
+## Keeping connections healthy
+
+The relay sends a WebSocket ping every 30 seconds. It drops a browser that has been silent for 90 seconds, and one
+that hasn't kept up with what it is sent for 30 seconds.
+
+| Close code | Meaning | What the page does |
+|---|---|---|
+| 1001 | The relay is restarting | connects again |
+| 4401 | No valid ticket | connects again with a new one |
+| 4403 | The user was disabled | reloads, which leads to the login page |
+| 4408 | The browser didn't keep up | connects again |

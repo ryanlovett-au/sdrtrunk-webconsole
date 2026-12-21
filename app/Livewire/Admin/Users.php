@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Actions\Users\InviteUser;
 use App\Enums\Role;
 use App\Models\User;
+use App\Relay\RelayControl;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -115,9 +116,9 @@ class Users extends Component
     }
 
     /**
-     * Disable a user. They are signed out on their next request and cannot sign in.
+     * Disable a user. Their console is disconnected, they are signed out on their next request and cannot sign in.
      */
-    public function disable(int $userId): void
+    public function disable(int $userId, RelayControl $relay): void
     {
         $user = User::findOrFail($userId);
 
@@ -134,6 +135,7 @@ class Users extends Component
         }
 
         $user->forceFill(['disabled_at' => now()])->save();
+        $relay->disconnectUser($user);
 
         Flux::toast(variant: 'success', text: __(':name has been disabled.', ['name' => $user->name]));
     }

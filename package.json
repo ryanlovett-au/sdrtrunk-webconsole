@@ -4,7 +4,8 @@
     "type": "module",
     "scripts": {
         "build": "vp build",
-        "dev": "vp dev"
+        "dev": "vp dev",
+        "test": "tsc && vp test run"
     },
     "dependencies": {
         "@laravel/passkeys": "^0.2.0",
@@ -23,5 +24,8 @@
     },
     "overrides": {
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+    },
+    "devDependencies": {
+        "typescript": "^7.1.2"
     }
 }
