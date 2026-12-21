@@ -2,7 +2,9 @@
 
 namespace App\Relay;
 
+use App\Sdrtrunk\AudioPacket;
 use App\Sdrtrunk\Call;
+use Closure;
 use SplObjectStorage;
 
 /**
@@ -17,6 +19,9 @@ class Switchboard
     /** Ended calls that are kept for the activity log of a browser that connects later */
     public const int RECENT_CALLS = 200;
 
+    /** Audio can still arrive for a moment after a call was reported to have ended */
+    private const int ENDED_CALLS = 20;
+
     /** @var array<string, array{name: string, online: bool, channels: array<string, array<string, mixed>>}> */
     private array $instances = [];
 
@@ -26,6 +31,12 @@ class Switchboard
     /** @var array<string, array<int, int>> ids of active calls, by instance id and sdrtrunk's call key */
     private array $activeIds = [];
 
+    /** @var array<string, array<int, int>> ids of the calls that ended last, by instance id and sdrtrunk's call key */
+    private array $endedIds = [];
+
+    /** @var array<int, AudioBatch> audio that is waiting to be sent, by call id */
+    private array $audio = [];
+
     /** @var array<int, CallView> active and recent calls by id, oldest first */
     private array $calls = [];
 
@@ -34,7 +45,12 @@ class Switchboard
 
     private int $lastCallId = 0;
 
-    public function __construct()
+    private bool $audioWanted = false;
+
+    /**
+     * @param  Closure(bool): void|null  $onAudioWanted  told when the first listener arrives and the last one leaves
+     */
+    public function __construct(private readonly ?Closure $onAudioWanted = null)
     {
         $this->clients = new SplObjectStorage;
     }
@@ -56,7 +72,7 @@ class Switchboard
         }
 
         $this->endCalls($instanceId);
-        unset($this->instances[$instanceId], $this->indexes[$instanceId], $this->activeIds[$instanceId]);
+        unset($this->instances[$instanceId], $this->indexes[$instanceId], $this->activeIds[$instanceId], $this->endedIds[$instanceId]);
         $this->broadcast(['type' => 'instance_removed', 'instance_id' => $instanceId]);
     }
 
@@ -107,6 +123,38 @@ class Switchboard
                 $this->removeCall($instanceId, (int) $data['callKey']);
                 break;
         }
+    }
+
+    /**
+     * Takes a packet of audio, which leaves with the next {@see sendAudio()}.
+     */
+    public function audioPacket(string $instanceId, AudioPacket $packet): void
+    {
+        $id = $this->activeIds[$instanceId][$packet->callKey] ?? $this->endedIds[$instanceId][$packet->callKey] ?? null;
+
+        if ($id === null) {
+            return;
+        }
+
+        $batch = $this->audio[$id] ??= new AudioBatch($id, $packet->sequence);
+
+        if (! $batch->add($packet->sequence, $packet->data)) {
+            $this->sendBatch($id, $batch);
+            $this->audio[$id] = new AudioBatch($id, $packet->sequence);
+            $this->audio[$id]->add($packet->sequence, $packet->data);
+        }
+    }
+
+    /**
+     * Sends the audio that has collected.
+     */
+    public function sendAudio(): void
+    {
+        foreach ($this->audio as $id => $batch) {
+            $this->sendBatch($id, $batch);
+        }
+
+        $this->audio = [];
     }
 
     /**
@@ -162,23 +210,37 @@ class Switchboard
     public function removeClient(ConsoleClient $client): void
     {
         $this->clients->detach($client);
+        $this->checkAudioWanted();
     }
 
     /**
-     * Sets what a browser wants to receive, and sends it the calls it now wants.
+     * Sets what a browser wants to receive, and sends it the calls it now wants. When only the choice of audio changed,
+     * it already has those.
      *
      * @param  array<string, bool>  $talkgroups  whether to send audio, by talkgroup id
      */
     public function subscribe(ConsoleClient $client, array $talkgroups, bool $allCalls): void
     {
+        $sameCalls = $client->subscribed && $client->allCalls === $allCalls && array_keys($client->talkgroups) === array_keys($talkgroups);
+
         $client->talkgroups = $talkgroups;
         $client->allCalls = $allCalls;
         $client->subscribed = true;
+        $this->checkAudioWanted();
+
+        if ($sameCalls) {
+            return;
+        }
 
         $calls = array_values(array_filter($this->calls, fn (array $call): bool => $client->wants($call['talkgroup_ids'])));
         $client->knownCalls = array_fill_keys(array_column(array_filter($calls, fn (array $call): bool => $call['active']), 'id'), true);
 
         $client->send($this->encode(['type' => 'calls', 'calls' => $calls]));
+    }
+
+    public function isAudioWanted(): bool
+    {
+        return $this->audioWanted;
     }
 
     /**
@@ -197,6 +259,7 @@ class Switchboard
 
         if (! $call->active) {
             unset($this->activeIds[$instanceId][$call->key]);
+            $this->endedIds[$instanceId] = array_slice($this->endedIds[$instanceId] ?? [], 1 - self::ENDED_CALLS, null, true) + [$call->key => $id];
         }
 
         $this->publish($view);
@@ -236,7 +299,33 @@ class Switchboard
             }
         }
 
-        $this->activeIds[$instanceId] = [];
+        // The same keys may come back for other calls
+        $this->activeIds[$instanceId] = $this->endedIds[$instanceId] = [];
+    }
+
+    private function sendBatch(int $id, AudioBatch $batch): void
+    {
+        $talkgroups = $this->calls[$id]['talkgroup_ids'] ?? [];
+        $message = null;
+
+        foreach ($this->clients() as $client) {
+            if ($client->hears($talkgroups)) {
+                $client->sendAudio($message ??= $batch->encode());
+            }
+        }
+    }
+
+    private function checkAudioWanted(): void
+    {
+        $wanted = array_any($this->clients(), fn (ConsoleClient $client): bool => $client->hearsAnything());
+
+        if ($wanted !== $this->audioWanted) {
+            $this->audioWanted = $wanted;
+
+            if ($this->onAudioWanted !== null) {
+                ($this->onAudioWanted)($wanted);
+            }
+        }
     }
 
     /**

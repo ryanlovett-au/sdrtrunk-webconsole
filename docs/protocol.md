@@ -6,7 +6,7 @@ connection to sdrtrunk, uses sdrtrunk's own API and is described in [design.md �
 | Part | Code |
 |---|---|
 | Relay | `App\Relay\ConsoleServer` (connections), `App\Relay\Switchboard` (what is sent to whom) |
-| Browser | `resources/js/console/connection.ts`, message types in `types.ts` |
+| Browser | `resources/js/console/connection.ts`, message types in `types.ts`, audio in `audio.ts` |
 
 ## Connecting
 
@@ -21,17 +21,17 @@ connection to sdrtrunk, uses sdrtrunk's own API and is described in [design.md �
 
 After losing the connection the page starts again with a new ticket, waiting 1 second at first and up to 30.
 
-All messages are JSON text with a `type`. Both sides ignore types they don't know.
+Messages are JSON text with a `type`, except for audio, which is binary. Both sides ignore types they don't know.
 
 ## Browser → relay
 
 | Type | Content |
 |---|---|
 | `auth` | `ticket` |
-| `subscribe` | `talkgroups`: a list of `{id, audio}`, one for each card. `calls`: `cards` for the calls of those talkgroups, or `all` for every call. Replaces the previous subscription. |
+| `subscribe` | `talkgroups`: a list of `{id, audio}`, one for each card. `calls`: `cards` for the calls of those talkgroups, or `all` for every call. Replaces the previous subscription. When only `audio` changed, the relay doesn't send `calls` again. |
 | `ping` | Sent every 25 seconds. When nothing at all arrives before the next one, the page treats the connection as dead. |
 
-`audio` says whether to send the talkgroup's audio. It is stored but has no effect until phase 3.
+`audio` says whether to send the talkgroup's audio. The page asks for it while its sound is on and the card isn't muted.
 
 ## Relay → browser
 
@@ -85,6 +85,27 @@ won't hear how they end.
 ```
 
 `channels` are those set up in sdrtrunk. The traffic channels it opens for each call are left out.
+
+## Audio
+
+One binary message has up to 50 consecutive Opus packets of one call. Each packet is 20 ms, 8 kHz mono, exactly as
+sdrtrunk encoded it. Numbers are big endian.
+
+```
+offset size field
+0      1    message type (0x01 = audio)
+1      4    call id
+5      2    number of the first packet within the call, from 0 (wraps after 65,535)
+7      1    packet count n
+8      …    n × (2 bytes length, Opus packet)
+```
+
+- The relay collects packets for up to 40 ms, and sends one message to every browser that listens to a talkgroup of
+  the call. With several patched talkgroups it is still sent once.
+- `call` always comes before the call's audio. The last audio can come up to half a second after `active` became false.
+- A gap in the packet numbers means that audio was lost on the way.
+- A browser that falls behind gets no audio until it has caught up. It still gets everything else.
+- The relay asks sdrtrunk for audio only while someone listens, because sdrtrunk only encodes it then.
 
 ## Keeping connections healthy
 

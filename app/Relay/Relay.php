@@ -6,6 +6,7 @@ use App\Enums\InstanceStatus;
 use App\Jobs\RecordInstanceStatus;
 use App\Jobs\SyncDirectory;
 use App\Models\Instance;
+use App\Sdrtrunk\AudioPacket;
 use App\Sdrtrunk\LiveConnection;
 use Closure;
 use Ratchet\Client\Connector;
@@ -25,6 +26,11 @@ class Relay
         'playlist' => [],
     ];
 
+    private const string AUDIO_TOPIC = 'audio.live';
+
+    /** How long audio packets are collected before they are passed on */
+    private const float AUDIO_INTERVAL = 0.04;
+
     /** Aliases are often edited several at a time, so a sync waits for the changes to settle */
     private const float SYNC_DELAY = 2;
 
@@ -36,6 +42,10 @@ class Relay
 
     /** @var array<string, int|null> when the talkgroups that the switchboard has were synced, by instance id */
     private array $syncedAt = [];
+
+    private ?TimerInterface $audioTimer = null;
+
+    private readonly Switchboard $switchboard;
 
     /** @var array<string, array{InstanceStatus, ?string}> last status by instance id */
     private array $statuses = [];
@@ -49,9 +59,15 @@ class Relay
     public function __construct(
         private readonly LoopInterface $loop,
         private readonly Connector $connector,
-        private readonly Switchboard $switchboard,
         private readonly Closure $log,
-    ) {}
+    ) {
+        $this->switchboard = new Switchboard($this->audioWanted(...));
+    }
+
+    public function switchboard(): Switchboard
+    {
+        return $this->switchboard;
+    }
 
     /**
      * Reads the instances and opens, closes or replaces connections to match.
@@ -106,9 +122,11 @@ class Relay
             $this->connector,
             $instance->url,
             $instance->api_token,
-            self::TOPICS,
+            // sdrtrunk only encodes audio while someone asks for it
+            self::TOPICS + ($this->switchboard->isAudioWanted() ? [self::AUDIO_TOPIC => []] : []),
             onStatus: fn (InstanceStatus $status, ?string $detail) => $this->statusChanged($id, $name, $status, $detail),
             onData: fn (string $topic, array $data) => $this->received($id, $topic, $data),
+            onBinary: fn (string $frame) => $this->audioReceived($id, $frame),
         );
 
         $this->connections[$id] = ['address' => $address, 'connection' => $connection];
@@ -149,6 +167,27 @@ class Relay
             // A message this app doesn't understand must not end the relay
             report($e);
             ($this->log)("A {$topic} message from sdrtrunk was not understood: {$e->getMessage()}");
+        }
+    }
+
+    private function audioReceived(string $id, string $frame): void
+    {
+        $packet = AudioPacket::fromFrame($frame);
+
+        if ($packet !== null) {
+            $this->switchboard->audioPacket($id, $packet);
+
+            $this->audioTimer ??= $this->loop->addTimer(self::AUDIO_INTERVAL, function (): void {
+                $this->audioTimer = null;
+                $this->switchboard->sendAudio();
+            });
+        }
+    }
+
+    private function audioWanted(bool $wanted): void
+    {
+        foreach ($this->connections as ['connection' => $connection]) {
+            $wanted ? $connection->subscribe(self::AUDIO_TOPIC) : $connection->unsubscribe(self::AUDIO_TOPIC);
         }
     }
 

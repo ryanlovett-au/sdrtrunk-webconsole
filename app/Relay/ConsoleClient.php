@@ -37,6 +37,16 @@ class ConsoleClient
         $this->write(new Frame($json, true, Frame::OP_TEXT));
     }
 
+    /**
+     * Sends audio, unless the browser is falling behind. Late audio is of no use, and would only delay the rest.
+     */
+    public function sendAudio(string $message): void
+    {
+        if ($this->blockedSince === null) {
+            $this->write(new Frame($message, true, Frame::OP_BINARY));
+        }
+    }
+
     public function ping(): void
     {
         $this->write(new Frame('', true, Frame::OP_PING));
@@ -83,6 +93,25 @@ class ConsoleClient
         }
 
         return false;
+    }
+
+    /**
+     * @param  list<string>  $talkgroupIds
+     */
+    public function hears(array $talkgroupIds): bool
+    {
+        foreach ($talkgroupIds as $id) {
+            if ($this->talkgroups[$id] ?? false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function hearsAnything(): bool
+    {
+        return in_array(true, $this->talkgroups, true);
     }
 
     private function write(Frame $frame): void

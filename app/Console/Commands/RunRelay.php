@@ -6,7 +6,6 @@ use App\Relay\ConsoleServer;
 use App\Relay\RedisTicketRedeemer;
 use App\Relay\Relay;
 use App\Relay\RelayControl;
-use App\Relay\Switchboard;
 use Clue\React\Redis\Client as RedisClient;
 use Clue\React\Redis\Factory as RedisFactory;
 use Illuminate\Console\Command;
@@ -29,17 +28,15 @@ class RunRelay extends Command
     {
         $loop = Loop::get();
         $log = fn (string $line) => $this->line('['.now()->toDateTimeString().'] '.$line);
-        $switchboard = new Switchboard;
         $relay = new Relay(
             $loop,
             new Connector($loop, new SocketConnector(['timeout' => 10], $loop)),
-            $switchboard,
             $log,
         );
         $console = new ConsoleServer(
             $loop,
             config('relay.listen'),
-            $switchboard,
+            $relay->switchboard(),
             new RedisTicketRedeemer($this->redis($loop), config('database.redis.options.prefix', '')),
             $this->origin(),
             $log,

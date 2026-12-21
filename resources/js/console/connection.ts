@@ -9,6 +9,7 @@ const CLOSE_DISABLED = 4403;
 
 export interface ConnectionHandlers {
     message: (message: RelayMessage) => void;
+    audio: (message: ArrayBuffer) => void;
     status: (connected: boolean) => void;
     /** The user is no longer signed in, or was disabled */
     signedOut: () => void;
@@ -80,6 +81,7 @@ export class Connection {
 
     private open(ticket: string): void {
         const socket = new WebSocket(this.relayUrl);
+        socket.binaryType = 'arraybuffer';
         this.socket = socket;
 
         socket.onopen = () => {
@@ -92,6 +94,8 @@ export class Connection {
             this.answered = true;
 
             if (typeof event.data !== 'string') {
+                this.handlers.audio(event.data as ArrayBuffer);
+
                 return;
             }
 

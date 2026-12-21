@@ -30,6 +30,14 @@
     --console-pill-live-text: #ffffff;
     --console-pill-hang-bg: #ffffff;
     --console-pill-hang-text: #10233a;
+    --console-pill-muted-bg: #ffffff;
+    --console-pill-muted-text: #10233a;
+    --console-control-bg: rgb(255 255 255 / 0.55);
+    --console-control-border: rgb(16 35 58 / 0.35);
+    --console-selected-bg: #14365e;
+    --console-selected-text: #ffffff;
+    --console-mute-bg: #b42318;
+    --console-mute-icon: #ffffff;
     --console-log-bg: #ffffff;
     --console-log-header-bg: #e4e8ed;
     --console-log-row-border: #e4e8ed;
@@ -72,6 +80,12 @@
     --console-pill-live-text: #e6edf3;
     --console-pill-hang-bg: #e6edf3;
     --console-pill-hang-text: #0b0e13;
+    --console-pill-muted-bg: #e6edf3;
+    --console-pill-muted-text: #0b0e13;
+    --console-control-bg: rgb(0 0 0 / 0.14);
+    --console-control-border: currentcolor;
+    --console-mute-bg: #ff6b6b;
+    --console-mute-icon: #0b0e13;
     --console-log-bg: #11161d;
     --console-log-header-bg: #18202a;
     --console-log-row-border: #222a35;
@@ -86,7 +100,7 @@
 }
 
 .console-header :focus-visible,
-.console-group-header:focus-visible,
+.console-group-header :focus-visible,
 .console-log-title :focus-visible {
     outline-color: #ffc069;
 }
@@ -222,11 +236,37 @@
     gap: 8px;
     width: 100%;
     min-height: 44px;
-    padding: 4px 12px;
+    padding: 4px 6px 4px 12px;
     background: var(--console-group-header-bg);
     color: var(--console-group-header-text);
+}
+
+.console-group-toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 36px;
     text-align: left;
     cursor: pointer;
+}
+
+.console-group-mute {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid #5c7899;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.console-group-mute[aria-pressed='true'] {
+    border-color: #ffb4ab;
+    background: var(--console-mute-bg);
+    color: var(--console-mute-icon);
 }
 
 .console-group-name {
@@ -252,7 +292,7 @@
     transition: rotate 120ms;
 }
 
-.console-group-header[aria-expanded='false'] .console-chevron {
+.console-group-toggle[aria-expanded='false'] .console-chevron {
     rotate: -90deg;
 }
 
@@ -277,6 +317,11 @@
     border-radius: 4px;
     background: var(--card-fill);
     color: var(--card-text);
+}
+
+.dark .console-card {
+    --console-selected-bg: var(--card-text);
+    --console-selected-text: var(--card-fill);
 }
 
 .console-card-row {
@@ -341,9 +386,122 @@
     color: var(--console-pill-live-text);
 }
 
+.console-card[data-state='muted'] {
+    border-style: dashed;
+}
+
+.console-card[data-state='muted'] .console-pill,
 .console-card[data-state^='hang'] .console-pill {
     background: var(--console-pill-hang-bg);
     color: var(--console-pill-hang-text);
+}
+
+.console-meter {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--console-control-border);
+    opacity: 0.9;
+}
+
+.dark .console-meter {
+    background: rgb(128 140 155 / 0.35);
+}
+
+.console-meter span {
+    display: block;
+    height: 100%;
+    background: var(--card-text);
+    transform-origin: left;
+    transition: transform 60ms linear;
+}
+
+.console-mute {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 28px;
+    border: 1px solid var(--console-control-border);
+    border-radius: 4px;
+    background: var(--console-control-bg);
+    cursor: pointer;
+}
+
+.console-mute[aria-pressed='true'] {
+    border-color: var(--console-mute-bg);
+    background: var(--console-mute-bg);
+    color: var(--console-mute-icon);
+}
+
+.console-mute[data-by-group='true'] {
+    border: 1px dashed currentcolor;
+}
+
+.console-pan {
+    display: flex;
+    flex: none;
+    overflow: hidden;
+    border: 1px solid var(--console-control-border);
+    border-radius: 4px;
+    background: var(--console-control-bg);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.console-pan button {
+    width: 28px;
+    height: 26px;
+    cursor: pointer;
+}
+
+.console-pan button[aria-pressed='true'] {
+    background: var(--console-selected-bg);
+    color: var(--console-selected-text);
+}
+
+.console-card-volume {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--card-text);
+}
+
+.console-card-percent {
+    width: 3ch;
+    color: var(--card-sub);
+    font-size: 12px;
+    text-align: right;
+}
+
+.console-sound {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.console-sound-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid #ffc069;
+    border-radius: 4px;
+    background: #ffc069;
+    color: #0f2440;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.console-sound-button[aria-pressed='true'] {
+    border-color: #5c6b7e;
+    background: transparent;
+    color: inherit;
+}
+
+.console-volume input {
+    width: 110px;
+    accent-color: #ffc069;
 }
 
 .console-log {

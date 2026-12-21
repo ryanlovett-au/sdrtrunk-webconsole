@@ -6,6 +6,7 @@ use App\Models\Talkgroup;
 use App\Relay\ConsoleClient;
 use App\Relay\Switchboard;
 use App\Relay\TalkgroupIndex;
+use App\Sdrtrunk\AudioPacket;
 use Tests\Fixtures\FakeConnection;
 use Tests\TestCase;
 
@@ -135,6 +136,71 @@ class SwitchboardTest extends TestCase
         $this->assertSame(['IDLE', 'CONTROL'], $states);
     }
 
+    public function test_audio_follows_the_talkgroups_that_are_listened_to(): void
+    {
+        [, $fire] = $this->client(['fire']);
+        [$both] = $this->client([]);
+        $this->switchboard->subscribe($both, ['fire' => false, 'ems' => true], true);
+
+        $this->reportCall(1, 101, 'call.started');
+        $this->sendAudio(1, 0);
+        $this->assertCount(1, $fire->binary);
+
+        // The call was for another talkgroup after all
+        $this->reportCall(1, 102, 'call.updated');
+        $this->sendAudio(1, 1);
+        $this->assertCount(1, $fire->binary);
+    }
+
+    public function test_calls_are_not_sent_again_when_only_the_audio_changes(): void
+    {
+        [$client, $connection] = $this->client(['fire']);
+
+        $this->switchboard->subscribe($client, ['fire' => false], false);
+        $this->assertCount(1, $connection->messages('calls'));
+
+        $this->switchboard->subscribe($client, ['fire' => false], true);
+        $this->switchboard->subscribe($client, ['ems' => false], true);
+        $this->assertCount(3, $connection->messages('calls'));
+    }
+
+    public function test_the_last_audio_of_a_call_arrives_after_its_end(): void
+    {
+        [, $connection] = $this->client(['fire']);
+        $this->reportCall(1, 101, 'call.started');
+        $this->reportCall(1, 101, 'call.ended', ['state' => 'COMPLETE']);
+        $this->sendAudio(1, 0);
+        $this->sendAudio(99, 0);
+
+        $this->assertCount(1, $connection->binary);
+    }
+
+    public function test_lost_packets_start_a_new_message_with_their_own_number(): void
+    {
+        [, $connection] = $this->client(['fire']);
+        $this->reportCall(1, 101, 'call.started');
+        $this->sendAudio(1, 0, 1, 2, 7, 8);
+
+        $this->assertSame([[0, 3], [7, 2]], array_map(fn (string $message): array => array_values(unpack('x5/nsequence/Ccount', $message)), $connection->binary));
+    }
+
+    public function test_a_browser_that_falls_behind_gets_calls_but_no_audio_until_it_catches_up(): void
+    {
+        [, $connection] = $this->client(['fire']);
+        $connection->keepsUp = false;
+        $this->reportCall(1, 101, 'call.started');
+        $this->sendAudio(1, 0);
+        $this->reportCall(1, 101, 'call.updated');
+
+        $this->assertSame([], $connection->binary);
+        $this->assertCount(2, $connection->messages('call'));
+
+        $connection->keepsUp = true;
+        $connection->emit('drain');
+        $this->sendAudio(1, 1);
+        $this->assertCount(1, $connection->binary);
+    }
+
     public function test_old_calls_are_forgotten(): void
     {
         $this->reportCall(1, 101, 'call.started');
@@ -173,6 +239,15 @@ class SwitchboardTest extends TestCase
             'callKey' => $key, 'state' => 'ACTIVE', 'protocol' => 'APCO25', 'aliasList' => 'Demo',
             'to' => ['value' => $talkgroup, 'form' => 'TALKGROUP', 'formatted' => (string) $talkgroup],
         ]]);
+    }
+
+    private function sendAudio(int $key, int ...$sequences): void
+    {
+        foreach ($sequences as $sequence) {
+            $this->switchboard->audioPacket('home', new AudioPacket($key, $sequence, "packet {$sequence}"));
+        }
+
+        $this->switchboard->sendAudio();
     }
 
     /**

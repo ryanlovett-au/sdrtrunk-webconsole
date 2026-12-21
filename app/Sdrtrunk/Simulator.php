@@ -90,6 +90,11 @@ class Simulator
         $this->publish('playlist', ['type' => 'playlist.reloaded']);
     }
 
+    public function isSubscribed(string $topic): bool
+    {
+        return array_any(iterator_to_array($this->clients, false), fn (ConnectionInterface $client): bool => in_array($topic, $this->clients[$client], true));
+    }
+
     /**
      * Closes every client with a WebSocket close code.
      */

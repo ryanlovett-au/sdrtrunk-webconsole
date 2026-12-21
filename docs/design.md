@@ -1,6 +1,6 @@
 # SDRTrunk Web Console — Design
 
-Status: phases 0 to 2 are built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
+Status: phases 0 to 3 are built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
 added in December 2026. The earlier design needed a custom module inside sdrtrunk.
 
 Repository: `ryanlovett-au/sdrtrunk-webconsole` on GitHub.
@@ -240,30 +240,9 @@ sdrtrunk's API do not reach the browser code. It is described in [protocol.md](p
 ticket, subscribing to the talkgroups on the layout, and what the relay sends. The layout and the directory are loaded
 and saved over normal HTTP, not over the relay.
 
-The part below, for audio, is still to be built.
-
-### Audio frames
-
 sdrtrunk sends one message per 20 ms packet: 50 a second for each call. Passing each one on separately to every
 listener would be the relay's biggest cost, so it collects the packets of a call for up to 40 ms and sends them
-together. P25 Phase 1 audio arrives nine packets at a time, so a call becomes about 6 messages a second.
-
-```
-offset size field
-0      1    message type (0x01 = audio)
-1      4    call_id (u32, big endian)
-5      2    sequence of the first packet (u16, wraps; first packet of the call is 0)
-7      1    packet count n
-8      …    n × (u16 length, Opus packet)
-```
-
-The message is built once per call and sent unchanged to every listener.
-
-### Slow clients
-
-ReactPHP's connection `write()` returns false once its buffer is full. If a browser's outgoing buffer exceeds 256 KB
-(several seconds of audio), the relay drops audio frames for it, keeping JSON events, until the `drain` event. A
-client that stays over the limit for 30 s is disconnected.
+together. The message is built once per call and sent unchanged to every listener.
 
 ## 8. What sdrtrunk decodes
 
@@ -285,22 +264,23 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 
 ## 9. Browser audio
 
-- A **Start console** button starts the `AudioContext` (browsers block audio until a user gesture).
-- **Decoding:** WebCodecs `AudioDecoder` with Opus where available, as sdrtrunk's own web page does; otherwise a
-  WebAssembly Opus decoder (for example `opus-decoder` from the wasm-audio-decoders project, bundled by Vite).
-  Support in Safari to be verified in phase 3.
-- **Mixer:** an AudioWorklet with one voice per call, per-card gain, hard pan L / Both / R, mute, voices on the same
-  side summed, soft limiter, alert tones, and level meters posted to the page about 20 times a second. The desktop
-  console's Java classes (`ConsoleAudioEngine`, `ConsoleVoice`, `VoiceGain`, `SoftLimiter`, `AlertTone`) are the
-  reference.
-- **Jitter buffer:** each call starts playing once 400 ms is buffered; if a voice's buffer passes 1.5 s it skips ahead.
-  Measured with NBFM from a recording, sdrtrunk delivers audio in bursts about 310 to 340 ms apart, so a shorter buffer
-  would run dry. To be measured again with P25 from a real tuner in phase 3.
-  Calls are short, so clock drift between sdrtrunk and the browser does not accumulate.
+- **Turn sound on:** browsers block audio until the operator clicks or types something on the page. When the sound was
+  on during the last visit, the first click or key anywhere turns it on again.
+- **Decoding:** WebCodecs `AudioDecoder` where the browser has it for Opus; otherwise the WebAssembly `opus-decoder`,
+  which is only downloaded then. One decoder per call.
+- **Mixer** (`mixer.ts`, run by an AudioWorklet): one voice per call, per-card volume, L / Both / R, mute, voices on the
+  same side added up, soft limiter, and level meters about 20 times a second. Its rules are those of the desktop
+  console's `ConsoleVoice`, `VoiceGain` and `SoftLimiter`.
+- **Jitter buffer:** each call starts playing once 400 ms is buffered, and goes on with 300 ms after it ran dry. With
+  more than 1.5 s waiting it skips ahead. Measured with NBFM from a recording, sdrtrunk delivers audio in bursts about
+  310 to 340 ms apart, so the desktop's 200 ms would run dry here. To be measured again with P25 from a real tuner.
+- **Patches:** a call to patched talkgroups plays once, with the settings of the first of its cards that isn't muted.
+- **Settings:** volume, side and mute of each card, muted groups and the overall volume are kept in the browser until
+  layouts can be saved (phase 4).
 - **Clear audio alert:** learned per card from call metadata in the browser (3 consecutive encrypted calls, with an
-  Auto / Always / Never override), and stored in the layout.
-- HTTPS is required for AudioWorklet and WebCodecs; production is always TLS, and local development needs a TLS
-  host too (for example Herd or Valet with `secure`), since `localhost` is the only plain-HTTP exception.
+  Auto / Always / Never override), and stored in the layout. Comes with the layouts in phase 4.
+- HTTPS is required for AudioWorklet and WebCodecs; production is always TLS. `localhost` is the only plain-HTTP
+  exception.
 
 ## 10. UI
 
@@ -339,9 +319,9 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
   play a generated FM recording as a tuner, which produces real calls and real Opus audio.
 - **Pest** for the Laravel app and relay message handling (handlers tested with fake connections).
 - **Vitest** for the parts of the console page that don't need a browser: what a call does to the cards and the log,
-  and that text stays readable on every talkgroup colour. `npm test` also checks the types.
+  the audio mixer, and that text stays readable on every talkgroup colour. `npm test` also checks the types.
 - **Pest browser tests** for the console page: connect, subscribe, receive a simulated call, card lights up. To be
-  added in phase 3, when the page has controls to test.
+  added with the layout editor in phase 4.
 - **End to end:** a stock sdrtrunk nightly build with its own data folder, playing a recording into a local relay.
 
 ## 13. Phases
@@ -351,8 +331,8 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 | 0 | Done. Laravel Livewire starter kit, roles, admin user management, registration disabled, Pint, Pest, CI, Forge deployment notes. |
 | 1 | Done. Connect to sdrtrunk: capture messages from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
 | 2 | Done. Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
-| 3 | Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
-| 4 | Layout editor and desktop layout import. |
+| 3 | Done. Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
+| 4 | Layout editor, card settings saved with the layout, desktop layout import, clear audio alert. |
 | 5 | Hardening: slow client handling, rate limits, reconnect behaviour, status page (connected clients, bandwidth, active calls), load test with the simulator, first production deploy. |
 
 ## 14. Roadmap

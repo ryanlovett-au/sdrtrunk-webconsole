@@ -15,6 +15,8 @@ export interface Card {
     talker: string;
     site: string;
     recent: string[];
+    /** The level meter, from 0 to 1 */
+    level: number;
 }
 
 export interface Group {
@@ -36,7 +38,8 @@ export class Board {
 
     private cards: Record<string, Card> = {};
 
-    private groupNames: Record<string, string> = {};
+    /** Group ids by talkgroup id */
+    private groupIds: Record<string, string> = {};
 
     private hangTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
@@ -44,14 +47,14 @@ export class Board {
     setLayout(layout: Layout): void {
         const previous = this.cards;
         this.cards = {};
-        this.groupNames = {};
+        this.groupIds = {};
 
         this.groups = layout.groups.map((group) => ({
             id: group.id,
             name: group.name,
             cards: group.cards.map(({ talkgroup }) => {
                 this.cards[talkgroup.id] = { ...(previous[talkgroup.id] ?? idleCard(talkgroup)), talkgroup };
-                this.groupNames[talkgroup.id] = group.name;
+                this.groupIds[talkgroup.id] = group.id;
 
                 return this.cards[talkgroup.id];
             }),
@@ -102,6 +105,15 @@ export class Board {
         }
     }
 
+    /** The cards of a call: more than one when talkgroups are patched together. */
+    cardsOf(call: Call): Card[] {
+        return call.talkgroup_ids.filter((id) => id in this.cards).map((id) => this.cards[id]);
+    }
+
+    call(id: number): Call | undefined {
+        return this.log.find((entry) => entry.id === id);
+    }
+
     isOnBoard(call: Call): boolean {
         return this.cardOf(call) !== undefined;
     }
@@ -118,10 +130,16 @@ export class Board {
         const card = this.cardOf(call);
 
         if (card) {
-            return `${this.groupNames[card.talkgroup.id]} – ${card.talkgroup.name}`;
+            return `${this.groupOf(card)?.name} – ${card.talkgroup.name}`;
         }
 
         return call.to.alias ?? call.to.label ?? 'Unknown';
+    }
+
+    groupOf(card: Card): Group | undefined {
+        const id = this.groupIds[card.talkgroup.id];
+
+        return this.groups.find((group) => group.id === id);
     }
 
     activeCount(group: Group): number {
@@ -161,7 +179,7 @@ export class Board {
 
         // The layout may have changed while the card was hanging
         if (id in this.cards) {
-            Object.assign(this.cards[id], { state: 'idle', talker: '', site: '' });
+            Object.assign(this.cards[id], { state: 'idle', talker: '', site: '', level: 0 });
         }
     }
 
@@ -181,5 +199,5 @@ export function talker(call: Call): string {
 }
 
 function idleCard(talkgroup: Talkgroup): Card {
-    return { talkgroup, state: 'idle', talker: '', site: '', recent: [] };
+    return { talkgroup, state: 'idle', talker: '', site: '', recent: [], level: 0 };
 }

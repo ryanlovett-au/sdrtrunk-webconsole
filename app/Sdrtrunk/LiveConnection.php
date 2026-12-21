@@ -47,6 +47,11 @@ class LiveConnection
 
     private bool $stopped = false;
 
+    /** @var array<string, int> subscription numbers by topic, on the open connection */
+    private array $subscriptions = [];
+
+    private int $lastSubscription = 0;
+
     /**
      * @param  array<string, array<string, mixed>>  $topics  the parameters of each topic to subscribe to
      * @param  Closure(InstanceStatus, ?string): void  $onStatus
@@ -58,7 +63,7 @@ class LiveConnection
         private readonly Connector $connector,
         private readonly string $url,
         #[\SensitiveParameter] private readonly string $token,
-        private readonly array $topics,
+        private array $topics,
         private readonly Closure $onStatus,
         private readonly Closure $onData,
         private readonly ?Closure $onBinary = null,
@@ -77,6 +82,31 @@ class LiveConnection
         $this->stopped = true;
         $this->cancelTimers();
         $this->disconnect();
+    }
+
+    /**
+     * Adds a topic, now and each time it connects.
+     *
+     * @param  array<string, mixed>  $params
+     */
+    public function subscribe(string $topic, array $params = []): void
+    {
+        $this->topics[$topic] = $params;
+
+        if ($this->socket !== null && ! isset($this->subscriptions[$topic])) {
+            $this->subscriptions[$topic] = ++$this->lastSubscription;
+            $this->send(['op' => 'subscribe', 'sub' => $this->lastSubscription, 'topic' => $topic, 'params' => (object) $params]);
+        }
+    }
+
+    public function unsubscribe(string $topic): void
+    {
+        unset($this->topics[$topic]);
+
+        if (isset($this->subscriptions[$topic])) {
+            $this->send(['op' => 'unsubscribe', 'sub' => $this->subscriptions[$topic]]);
+            unset($this->subscriptions[$topic]);
+        }
     }
 
     private function connect(): void
@@ -125,10 +155,10 @@ class LiveConnection
                 : new ApiException(__('The connection was lost.')));
         });
 
-        $sub = 0;
+        $this->subscriptions = [];
 
         foreach ($this->topics as $topic => $params) {
-            $this->send(['op' => 'subscribe', 'sub' => ++$sub, 'topic' => $topic, 'params' => (object) $params]);
+            $this->subscribe($topic, $params);
         }
 
         $this->pingTimer = $this->loop->addPeriodicTimer(self::PING_INTERVAL, function (): void {

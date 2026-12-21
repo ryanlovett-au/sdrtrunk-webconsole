@@ -4,6 +4,9 @@
  */
 export type CardState = 'idle' | 'active' | 'encrypted' | 'hang' | 'hang-encrypted';
 
+/** How a card looks: a call that isn't heard because the card is muted looks different */
+export type Look = CardState | 'muted';
+
 export interface Paint {
     fill: string;
     border: string;
@@ -22,6 +25,7 @@ interface Palette {
     tintSecondary: number;
     encryptedFill: number;
     encryptedBorder: number;
+    mutedTint: number;
     hangTint: number;
     logBackground: number;
 }
@@ -37,6 +41,7 @@ const LIGHT: Palette = {
     tintSecondary: 0x1f2e3f,
     encryptedFill: 0xc7b5ff,
     encryptedBorder: 0x5b3fb8,
+    mutedTint: 0.38,
     hangTint: 0.16,
     logBackground: 0xffffff,
 };
@@ -52,6 +57,7 @@ const DARK: Palette = {
     tintSecondary: 0xc9d4de,
     encryptedFill: 0xb794f6,
     encryptedBorder: 0xb794f6,
+    mutedTint: 0.3,
     hangTint: 0.13,
     logBackground: 0x1e2a3a,
 };
@@ -63,7 +69,7 @@ const MINIMUM_CONTRAST = 4.5;
 
 const cache = new Map<string, Paint>();
 
-export function paint(color: string | null, key: string, state: CardState, dark: boolean): Paint {
+export function paint(color: string | null, key: string, state: Look, dark: boolean): Paint {
     const base = baseColor(color, key, dark);
     const id = `${base}/${state}/${dark}`;
     let result = cache.get(id);
@@ -93,7 +99,7 @@ export function parse(color: string): number {
     return Number.parseInt(color.replace('#', ''), 16);
 }
 
-function compute(base: number, state: CardState, dark: boolean): Paint {
+function compute(base: number, state: Look, dark: boolean): Paint {
     const p = dark ? DARK : LIGHT;
     const border = dark ? base : darken(base);
 
@@ -102,10 +108,12 @@ function compute(base: number, state: CardState, dark: boolean): Paint {
             return colors(base, border, p.activeText, p.activeSecondary);
         case 'encrypted':
             return colors(p.encryptedFill, p.encryptedBorder, p.activeText, p.activeSecondary);
+        case 'muted':
+            return colors(tint(base, p, p.mutedTint), border, p.tintText, p.tintSecondary);
         case 'hang':
-            return colors(tint(base, p), border, p.tintText, p.tintSecondary);
+            return colors(tint(base, p, p.hangTint), border, p.tintText, p.tintSecondary);
         case 'hang-encrypted':
-            return colors(tint(dark ? p.encryptedFill : p.encryptedBorder, p), p.encryptedBorder, p.tintText, p.tintSecondary);
+            return colors(tint(dark ? p.encryptedFill : p.encryptedBorder, p, p.hangTint), p.encryptedBorder, p.tintText, p.tintSecondary);
         default:
             return colors(p.idleFill, p.idleBorder, p.idleText, p.idleSecondary);
     }
@@ -124,8 +132,8 @@ function baseColor(color: string | null, key: string, dark: boolean): number {
 }
 
 /** A little of the colour on the idle card, reduced until the text is readable on it. */
-function tint(color: number, p: Palette): number {
-    let amount = p.hangTint;
+function tint(color: number, p: Palette, most: number): number {
+    let amount = most;
     let fill = mix(p.idleFill, color, amount);
 
     while (amount > 0 && Math.min(contrast(fill, p.tintText), contrast(fill, p.tintSecondary)) < MINIMUM_CONTRAST) {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { type CardState, contrast, ink, paint, parse } from '../../resources/js/console/colors';
+import { contrast, ink, type Look, paint, parse } from '../../resources/js/console/colors';
 
 const COLORS = [null, '#000000', '#ffffff', '#cc2200', '#0066cc', '#229944', '#101010', '#ffff00', '#000080', '#ff00ff', '#808080'];
-const STATES: CardState[] = ['idle', 'active', 'encrypted', 'hang', 'hang-encrypted'];
+const STATES: Look[] = ['idle', 'active', 'muted', 'encrypted', 'hang', 'hang-encrypted'];
 
 describe('card colours', () => {
     it.each([false, true])('are readable for every talkgroup colour (dark: %s)', (dark) => {

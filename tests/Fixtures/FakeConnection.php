@@ -17,13 +17,25 @@ class FakeConnection extends EventEmitter implements ConnectionInterface
     /** @var list<array<string, mixed>> */
     private array $messages = [];
 
+    /** @var list<string> */
+    public array $binary = [];
+
+    /** Whether it keeps up with what is written */
+    public bool $keepsUp = true;
+
     private MessageBuffer $buffer;
 
     public function __construct()
     {
         $this->buffer = new MessageBuffer(
             new CloseFrameChecker,
-            fn (MessageInterface $message) => $this->messages[] = json_decode((string) $message, true),
+            function (MessageInterface $message): void {
+                if ($message->isBinary()) {
+                    $this->binary[] = (string) $message;
+                } else {
+                    $this->messages[] = json_decode((string) $message, true);
+                }
+            },
             expectMask: false,
         );
     }
@@ -48,7 +60,7 @@ class FakeConnection extends EventEmitter implements ConnectionInterface
     {
         $this->buffer->onData($data);
 
-        return true;
+        return $this->keepsUp;
     }
 
     public function end($data = null): void {}

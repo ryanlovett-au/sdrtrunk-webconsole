@@ -1,11 +1,15 @@
-import { Board, type Card, type Group, talker } from './board';
-import { type CardState, ink, paint } from './colors';
+import { AudioEngine } from './audio';
+import { Board, type Card, type Group, isLive, talker } from './board';
+import { ink, type Look, paint } from './colors';
 import { Connection } from './connection';
+import type { MixerLevels } from './mixer.worklet';
+import { type CardSettings, DEFAULT_SETTINGS, gainsOf, meterOf, type Pan, remember, remembered, SILENT } from './settings';
 import type { Call, Channel, ConsoleConfig, Instance, Layout, RelayMessage } from './types';
 
-const STATE_LABELS: Record<CardState, string> = {
+const LABELS: Record<Look, string> = {
     idle: 'IDLE',
     active: 'RX',
+    muted: 'RX MUTED',
     encrypted: 'ENCRYPTED',
     hang: 'HANG',
     'hang-encrypted': 'HANG',
@@ -21,6 +25,8 @@ const COLUMN_WIDTH = 312;
  */
 export function radioConsole(config: ConsoleConfig) {
     let connection: Connection;
+    let audio: AudioEngine;
+    let startOnGesture: (() => void) | undefined;
     let clock: ReturnType<typeof setInterval>;
     let theme: MutationObserver;
     let resize: ResizeObserver;
@@ -35,6 +41,13 @@ export function radioConsole(config: ConsoleConfig) {
         columns: 1,
         allCalls: remembered('console.all-calls', false),
         collapsed: remembered<string[]>('console.collapsed', []),
+        /** What the operator wants, as opposed to what the browser allows */
+        soundWanted: remembered('console.sound', false),
+        soundOn: false,
+        soundError: false,
+        volume: remembered('console.volume', 1),
+        settings: remembered<Record<string, CardSettings>>('console.cards', {}),
+        mutedGroups: remembered<string[]>('console.muted-groups', []),
         $root: undefined as unknown as HTMLElement,
 
         init() {
@@ -57,19 +70,42 @@ export function radioConsole(config: ConsoleConfig) {
                 document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
                 {
                     message: (message) => this.receive(message),
+                    audio: (message) => audio.receive(message),
                     status: (connected) => this.connectionChanged(connected),
                     signedOut: () => location.reload(),
                 },
             );
             void connection.start();
+
+            audio = new AudioEngine(
+                (levels) => this.showLevels(levels),
+                (running) => this.soundChanged(running),
+            );
+
+            if (this.soundWanted) {
+                // Browsers keep the sound off after loading a page, until something on it was clicked or typed
+                startOnGesture = () => {
+                    if (this.soundWanted && !this.soundOn) {
+                        void this.startSound();
+                    }
+                };
+                document.addEventListener('pointerup', startOnGesture);
+                document.addEventListener('keyup', startOnGesture);
+            }
         },
 
         destroy() {
             connection.stop();
+            audio.stop();
             clearInterval(clock);
             clearTimeout(reloadTimer);
             theme.disconnect();
             resize.disconnect();
+
+            if (startOnGesture) {
+                document.removeEventListener('pointerup', startOnGesture);
+                document.removeEventListener('keyup', startOnGesture);
+            }
         },
 
         receive(message: RelayMessage) {
@@ -80,12 +116,15 @@ export function radioConsole(config: ConsoleConfig) {
                     break;
                 case 'calls':
                     this.board.setCalls(message.calls);
+                    this.updateGains();
                     break;
                 case 'call':
                     this.board.updateCall(message.call);
+                    this.updateSound(message.call);
                     break;
                 case 'call_removed':
                     this.board.removeCall(message.id);
+                    audio.end(message.id);
                     break;
                 case 'instance':
                     this.instances = [...this.instances.filter(({ id }) => id !== message.instance.id), message.instance].sort((a, b) =>
@@ -108,6 +147,7 @@ export function radioConsole(config: ConsoleConfig) {
             if (!connected) {
                 // How the calls in progress end won't be heard
                 this.board.setCalls([...this.board.log].reverse().map((call) => ({ ...call, active: false })));
+                audio.endAll();
             }
         },
 
@@ -115,8 +155,110 @@ export function radioConsole(config: ConsoleConfig) {
             connection.send({
                 type: 'subscribe',
                 calls: this.allCalls ? 'all' : 'cards',
-                talkgroups: this.board.talkgroupIds().map((id) => ({ id, audio: false })),
+                talkgroups: this.board.groups.flatMap((group) =>
+                    group.cards.map((card) => ({ id: card.talkgroup.id, audio: this.soundOn && !this.isMuted(card, group) })),
+                ),
             });
+        },
+
+        async startSound() {
+            this.soundError = false;
+
+            try {
+                await audio.start(this.volume);
+            } catch (error) {
+                console.error(error);
+                audio.stop();
+                this.soundError = true;
+            }
+        },
+
+        toggleSound() {
+            this.soundWanted = !this.soundOn;
+            remember('console.sound', this.soundWanted);
+
+            if (this.soundWanted) {
+                void this.startSound();
+            } else {
+                audio.stop();
+            }
+        },
+
+        soundChanged(on: boolean) {
+            if (on !== this.soundOn) {
+                this.soundOn = on;
+                this.updateGains();
+                this.subscribe();
+            }
+        },
+
+        setVolume(volume: number) {
+            this.volume = volume;
+            audio.setVolume(volume);
+            remember('console.volume', volume);
+        },
+
+        settingsOf(card: Card): CardSettings {
+            return this.settings[card.talkgroup.id] ?? DEFAULT_SETTINGS;
+        },
+
+        change(card: Card, change: Partial<CardSettings>) {
+            this.settings[card.talkgroup.id] = { ...this.settingsOf(card), ...change };
+            remember('console.cards', this.settings);
+            this.updateGains();
+
+            if (change.muted !== undefined) {
+                this.subscribe();
+            }
+        },
+
+        setPan(card: Card, pan: Pan) {
+            this.change(card, { pan });
+        },
+
+        isGroupMuted(group: Group): boolean {
+            return this.mutedGroups.includes(group.id);
+        },
+
+        toggleGroupMute(group: Group) {
+            this.mutedGroups = this.isGroupMuted(group) ? this.mutedGroups.filter((id) => id !== group.id) : [...this.mutedGroups, group.id];
+            remember('console.muted-groups', this.mutedGroups);
+            this.updateGains();
+            this.subscribe();
+        },
+
+        /** By itself or by its group. */
+        isMuted(card: Card, group?: Group): boolean {
+            const inGroup = group ?? this.board.groupOf(card);
+
+            return this.settingsOf(card).muted || (inGroup !== undefined && this.isGroupMuted(inGroup));
+        },
+
+        /** Applies the settings of its card to a call, or lets it finish. */
+        updateSound(call: Call) {
+            if (!call.active) {
+                audio.end(call.id);
+
+                return;
+            }
+
+            // A call to patched talkgroups plays once, as the first card that isn't muted says
+            const card = this.board.cardsOf(call).find((candidate) => !this.isMuted(candidate));
+            audio.setGains(call.id, card ? gainsOf(this.settingsOf(card)) : SILENT);
+        },
+
+        updateGains() {
+            this.board.log.filter((call) => call.active).forEach((call) => this.updateSound(call));
+        },
+
+        showLevels(levels: MixerLevels) {
+            for (const [id, peak] of levels) {
+                const call = this.board.call(id);
+
+                for (const card of call?.active ? this.board.cardsOf(call) : []) {
+                    card.level = meterOf(peak);
+                }
+            }
         },
 
         /** Several changes often arrive together. */
@@ -159,15 +301,25 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         cardStyle(card: Card): string {
-            const colors = paint(card.talkgroup.color, card.talkgroup.id, card.state, this.dark);
+            const colors = paint(card.talkgroup.color, card.talkgroup.id, this.look(card), this.dark);
 
             return `--card-fill: ${colors.fill}; --card-border: ${colors.border}; --card-text: ${colors.text}; --card-sub: ${colors.secondary}`;
         },
 
-        stateLabel: (card: Card): string => STATE_LABELS[card.state],
+        look(card: Card): Look {
+            return card.state === 'active' && this.isMuted(card) ? 'muted' : card.state;
+        },
+
+        label(card: Card): string {
+            return LABELS[this.look(card)];
+        },
+
+        meterStyle: (card: Card): string => `transform: scaleX(${isLive(card) ? card.level.toFixed(3) : 0})`,
 
         channels(): { instance: Instance; channel: Channel }[] {
-            return this.instances.flatMap((instance) => instance.channels.map((channel) => ({ instance, channel })));
+            return this.instances.flatMap((instance) =>
+                [...instance.channels].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')).map((channel) => ({ instance, channel })),
+            );
         },
 
         channelTitle: (channel: Channel): string => channel.name || channel.site || channel.system || 'Channel',
@@ -203,21 +355,4 @@ export function radioConsole(config: ConsoleConfig) {
 
         talker,
     };
-}
-
-/** Conveniences for this browser only. Storage can be unavailable, for example in a private window. */
-function remembered<T>(key: string, fallback: T): T {
-    try {
-        return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback;
-    } catch {
-        return fallback;
-    }
-}
-
-function remember(key: string, value: unknown): void {
-    try {
-        localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-        // It is only forgotten on the next visit
-    }
 }

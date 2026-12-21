@@ -42,7 +42,8 @@ class RelayTest extends TestCase
         $this->loop = new StreamSelectLoop;
         Loop::set($this->loop);
         $this->simulator = new Simulator($this->loop, '127.0.0.1:0');
-        $this->relay = new Relay($this->loop, new Connector($this->loop), $this->switchboard = new Switchboard, fn (string $line) => null);
+        $this->relay = new Relay($this->loop, new Connector($this->loop), fn (string $line) => null);
+        $this->switchboard = $this->relay->switchboard();
     }
 
     protected function tearDown(): void
@@ -101,6 +102,65 @@ class RelayTest extends TestCase
         $this->assertSame([$talkgroup->id], $call['talkgroup_ids']);
         $this->assertSame(155025000, $call['frequency']);
         $this->assertSame('Fire', last($connection->messages('instance'))['instance']['channels'][0]['name']);
+    }
+
+    public function test_audio_reaches_only_those_who_listen(): void
+    {
+        $instance = $this->createInstance();
+        $talkgroup = Talkgroup::factory()->for($instance)->create([
+            'alias_list' => 'Demo County',
+            'identifiers' => [['type' => 'talkgroup', 'protocol' => 'NBFM', 'value' => 101]],
+        ]);
+        $instance->forceFill(['directory_synced_at' => now()])->save();
+
+        [$listening, $muted] = [new FakeConnection, new FakeConnection];
+
+        foreach ([[$listening, true], [$muted, false]] as [$connection, $audio]) {
+            $this->switchboard->addClient($client = new ConsoleClient(1, $connection));
+            $this->switchboard->subscribe($client, [$talkgroup->id => $audio], false);
+        }
+
+        $this->relay->reload();
+        $this->runUntil(fn (): bool => count($listening->binary) >= 3);
+
+        $this->assertSame([], $muted->binary);
+
+        // A call's audio arrives complete and in order, as the recording has it
+        $recorded = collect(json_decode((string) file_get_contents(resource_path('simulator/recording.json')), true)['frames'])
+            ->filter(fn (array $frame): bool => isset($frame['packet']) && $frame['callKey'] === 1)->pluck('packet')->map(base64_decode(...))->values()->all();
+        $received = [];
+
+        foreach ($listening->binary as $message) {
+            ['type' => $type, 'call' => $call, 'sequence' => $sequence, 'count' => $count] = unpack('Ctype/Ncall/nsequence/Ccount', $message);
+            $this->assertSame([1, $listening->messages('call')[0]['call']['id'], count($received)], [$type, $call, $sequence]);
+
+            for ($offset = 8; $count > 0; $count--) {
+                $length = unpack('n', $message, $offset)[1];
+                $received[] = substr($message, $offset + 2, $length);
+                $offset += 2 + $length;
+            }
+
+            $this->assertSame(strlen($message), $offset);
+        }
+
+        $this->assertSame(array_slice($recorded, 0, count($received)), $received);
+        $this->assertLessThan(count($received), count($listening->binary), 'Packets are sent together');
+    }
+
+    public function test_audio_is_only_asked_for_while_someone_listens(): void
+    {
+        $instance = $this->createInstance();
+        $this->relay->reload();
+        $this->runUntil(fn (): bool => $this->statusesOf($instance) !== []);
+        $this->runFor(0.1);
+        $this->assertFalse($this->simulator->isSubscribed('audio.live'));
+
+        $this->switchboard->addClient($client = new ConsoleClient(1, new FakeConnection));
+        $this->switchboard->subscribe($client, ['any' => true], false);
+        $this->runUntil(fn (): bool => $this->simulator->isSubscribed('audio.live'));
+
+        $this->switchboard->removeClient($client);
+        $this->runUntil(fn (): bool => ! $this->simulator->isSubscribed('audio.live'));
     }
 
     public function test_reload_only_replaces_connections_that_changed(): void
