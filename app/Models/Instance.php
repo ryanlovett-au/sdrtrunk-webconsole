@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $last_seen_at
  * @property string|null $sdrtrunk_version
  * @property Carbon|null $directory_synced_at
+ * @property list<array{name: string, cards: list<array{list: string, name: string, protocol: string, number: int, talkgroup?: string}>}>|null $console_layout
  */
 class Instance extends Model
 {
@@ -57,6 +58,7 @@ class Instance extends Model
             'status' => InstanceStatus::class,
             'last_seen_at' => 'datetime',
             'directory_synced_at' => 'datetime',
+            'console_layout' => 'array',
         ];
     }
 

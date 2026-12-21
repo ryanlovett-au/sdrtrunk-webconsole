@@ -5,7 +5,8 @@ Laravel application connects to the web API of an unmodified sdrtrunk, and relay
 each operator according to their own console layout.
 
 Status: phase 3. The console plays live calls, with a card for every talkgroup that has its own volume, speaker and
-mute, an activity log and the state of sdrtrunk's channels. Making your own layouts comes in phase 4.
+mute, an activity log and the state of sdrtrunk's channels. An admin can set up a remote sdrtrunk with a configuration
+exported from the desktop Radio Console. Making your own layouts comes in phase 4.
 
 | Topic | Doc |
 |---|---|

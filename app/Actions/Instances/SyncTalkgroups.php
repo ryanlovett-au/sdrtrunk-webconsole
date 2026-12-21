@@ -53,6 +53,7 @@ class SyncTalkgroups
             $unmatched->each(fn (Alias $alias) => $instance->talkgroups()->create($this->attributes($alias)));
 
             $this->markRemoved($unclaimed);
+            $this->linkLayout($instance);
 
             $instance->forceFill(['sdrtrunk_version' => $version, 'directory_synced_at' => now()])->save();
         });
@@ -60,6 +61,38 @@ class SyncTalkgroups
         $this->relay->instancesChanged();
 
         return $aliases->count();
+    }
+
+    /**
+     * Link the cards of an imported console layout to talkgroups, by what the desktop console knew about them. From
+     * then on a card keeps its talkgroup, also when that is renamed.
+     */
+    private function linkLayout(Instance $instance): void
+    {
+        // Read again, as the layout can have been imported since this sync began
+        $current = Instance::query()->lockForUpdate()->find($instance->id);
+        $layout = $current?->console_layout;
+
+        if ($current === null || $layout === null) {
+            return;
+        }
+
+        $talkgroups = $instance->talkgroups()->current()->get()
+            ->groupBy(fn (Talkgroup $talkgroup): string => $talkgroup->alias_list."\0".$talkgroup->name);
+
+        foreach ($layout as &$group) {
+            foreach ($group['cards'] as &$card) {
+                $card['talkgroup'] ??= $talkgroups->get($card['list']."\0".$card['name'])?->first(
+                    fn (Talkgroup $talkgroup): bool => collect($talkgroup->identifiers)->contains(
+                        fn (array $identifier): bool => ($identifier['protocol'] ?? null) === $card['protocol'] && ($identifier['value'] ?? null) === $card['number'],
+                    ),
+                )?->id;
+            }
+            unset($card);
+        }
+        unset($group);
+
+        $current->forceFill(['console_layout' => $layout])->save();
     }
 
     private function isSame(Talkgroup $talkgroup, Alias $alias): bool

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ConsoleController;
+use App\Livewire\Admin\ImportConfiguration;
 use App\Livewire\Admin\Instances;
 use App\Livewire\Admin\Talkgroups;
 use App\Livewire\Admin\Users;
@@ -23,6 +24,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::middleware(['auth', 'verified', 'can:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::livewire('users', Users::class)->name('users');
     Route::livewire('sdrtrunk', Instances::class)->name('instances');
+    Route::livewire('sdrtrunk/{instance}/import', ImportConfiguration::class)->name('instances.import');
     Route::livewire('talkgroups', Talkgroups::class)->name('talkgroups');
 });
 

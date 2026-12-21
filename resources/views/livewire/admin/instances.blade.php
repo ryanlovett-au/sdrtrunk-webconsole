@@ -57,6 +57,7 @@
                                     <flux:menu.item icon="pencil" wire:click="edit('{{ $instance->id }}')">{{ __('Edit') }}</flux:menu.item>
                                     @if ($instance->enabled)
                                         <flux:menu.item icon="arrow-path" wire:click="sync('{{ $instance->id }}')">{{ __('Update talkgroups') }}</flux:menu.item>
+                                        <flux:menu.item icon="arrow-up-tray" :href="route('admin.instances.import', $instance)" wire:navigate>{{ __('Import configuration') }}</flux:menu.item>
                                         <flux:menu.item icon="no-symbol" wire:click="setEnabled('{{ $instance->id }}', false)">{{ __('Disable') }}</flux:menu.item>
                                     @else
                                         <flux:menu.item icon="signal" wire:click="setEnabled('{{ $instance->id }}', true)">{{ __('Enable') }}</flux:menu.item>

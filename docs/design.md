@@ -141,6 +141,13 @@ Instance (one sdrtrunk to connect to)
 - **Desktop console layouts can be imported.** Each card in a `.console.json` file carries a signature (alias list,
   alias name, protocol, talkgroup), which is matched to the directory. Its alias UUID is not used, because stock
   sdrtrunk does not have one.
+- **Importing a configuration:** an admin can upload the zip that the Radio Console build of sdrtrunk exports. The
+  playlist is added to the remote sdrtrunk under a new name through its web API and made active, the tuner settings
+  go to the one tuner of the same type (never its frequency correction or bias-T), and the console layout is kept with
+  the instance (`console_layout`). The next sync links its cards to talkgroups by their signatures. Preferences in the
+  zip belong to the other computer and are ignored.
+- **Changing sdrtrunk needs an admin token,** which is typed in for each import and never stored. The stored token can
+  only listen, so that a break-in at the public server doesn't give control over the radio.
 - Talkgroups without an alias are not in the directory in the first release (roadmap).
 
 ## 5. Connecting to sdrtrunk
@@ -287,9 +294,9 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 - **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status), talkgroup
   directory (search, sync now).
 - **Until there is a layout editor**, everyone gets the same layout: a card for every talkgroup, grouped by the alias
-  groups in sdrtrunk. Each operator can collapse groups, which then only show the cards with activity.
+  groups in sdrtrunk. The groups of an imported desktop console come first. Each operator can collapse groups, which then only show the cards with activity.
 - **Operator:** console page; layout editor (groups, cards, drag to reorder, pick talkgroups from the directory);
-  import a desktop `.console.json`; switch between saved layouts; per-browser preferences (theme, output device
+  switch between saved layouts; per-browser preferences (theme, output device
   where the browser allows it).
 - **Visual design:** the desktop console's direction C (dense group columns, channel strip, activity log) with the
   icon mute button and the L/B/R segmented control. Mockups: https://claude.ai/artifact/RbFMWcUYnqkm8DfLkdYwRV
@@ -332,7 +339,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 | 1 | Done. Connect to sdrtrunk: capture messages from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
 | 2 | Done. Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
 | 3 | Done. Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
-| 4 | Layout editor, card settings saved with the layout, desktop layout import, clear audio alert. |
+| 4 | Layout editor, card settings saved with the layout, clear audio alert. |
 | 5 | Hardening: slow client handling, rate limits, reconnect behaviour, status page (connected clients, bandwidth, active calls), load test with the simulator, first production deploy. |
 
 ## 14. Roadmap

@@ -3,6 +3,8 @@
 namespace App\Sdrtrunk;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -70,6 +72,104 @@ class ApiClient
     }
 
     /**
+     * What the token may do.
+     *
+     * @return list<string>
+     *
+     * @throws ApiException
+     */
+    public function permissions(): array
+    {
+        return array_values(array_filter((array) ($this->get('/auth/me')['permissions'] ?? []), is_string(...)));
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @throws ApiException
+     */
+    public function playlistNames(): array
+    {
+        return array_map(strval(...), array_column((array) ($this->get('/playlists')['items'] ?? []), 'name'));
+    }
+
+    /**
+     * Add a playlist file as a new playlist, next to the ones sdrtrunk already has.
+     *
+     * @throws ApiException
+     */
+    public function importPlaylist(string $name, string $xml): void
+    {
+        $this->send(fn (PendingRequest $request): Response => $request
+            ->withBody($xml, 'application/xml')
+            ->withQueryParameters(['name' => $name])
+            ->post('/playlists/import'));
+    }
+
+    /**
+     * Stop the channels of the active playlist and load another one.
+     *
+     * @return array{started: list<string>, failed: list<string>} the channels that start automatically
+     *
+     * @throws ApiException
+     */
+    public function activatePlaylist(string $name, bool $startChannels = true): array
+    {
+        $result = $this->send(fn (PendingRequest $request): Response => $request
+            ->timeout(30)
+            ->post('/playlists/'.rawurlencode($name).'/activate', ['startAutoStart' => $startChannels]))->json();
+
+        return [
+            'started' => array_values(array_map(strval(...), (array) ($result['started'] ?? []))),
+            'failed' => array_values(array_map(
+                fn (array $failure): string => ($failure['name'] ?? '?').': '.($failure['error'] ?? '?'),
+                (array) ($result['failed'] ?? []),
+            )),
+        ];
+    }
+
+    /**
+     * The settings of every tuner that has any, by the tuner's key.
+     *
+     * @return array<string, array{name: string, configuration: array<string, mixed>, version: string}>
+     *
+     * @throws ApiException
+     */
+    public function tuners(): array
+    {
+        $tuners = [];
+
+        foreach ((array) ($this->get('/tuners')['items'] ?? []) as $tuner) {
+            $path = '/tuners/'.rawurlencode((string) $tuner['key']).'/configuration';
+            $response = $this->send(fn (PendingRequest $request): Response => $request->get($path), missing: true);
+
+            if ($response->ok() && is_array($response->json())) {
+                $tuners[(string) $tuner['key']] = [
+                    'name' => (string) ($tuner['name'] ?? $tuner['key']),
+                    'configuration' => $response->json(),
+                    'version' => $response->header('ETag'),
+                ];
+            }
+        }
+
+        return $tuners;
+    }
+
+    /**
+     * @param  array<string, mixed>  $configuration
+     * @param  string  $version  of the configuration that this one was made from
+     *
+     * @throws ApiException
+     */
+    public function configureTuner(string $key, array $configuration, string $version): void
+    {
+        $this->send(fn (PendingRequest $request): Response => $request
+            ->withHeader('If-Match', $version)
+            ->withBody(json_encode($configuration, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), 'application/json')
+            ->put('/tuners/'.rawurlencode($key).'/configuration'));
+    }
+
+    /**
      * @param  array<string, mixed>  $query
      * @return array<string, mixed>
      *
@@ -77,25 +177,36 @@ class ApiClient
      */
     private function get(string $path, array $query = []): array
     {
+        $data = $this->send(fn (PendingRequest $request): Response => $request->get($path, $query))->json();
+
+        // Another web server can answer any path with a page of its own
+        return is_array($data) ? $data : throw ApiException::fromStatus(404);
+    }
+
+    /**
+     * @param  callable(PendingRequest): Response  $send
+     * @param  bool  $missing  whether a 404 is an answer rather than an error
+     *
+     * @throws ApiException
+     */
+    private function send(callable $send, bool $missing = false): Response
+    {
         try {
             // Redirects are not followed, so the token only goes to the address the admin entered
-            $response = Http::withToken($this->token)
+            $response = $send(Http::baseUrl(rtrim($this->url, '/').self::BASE_PATH)
+                ->withToken($this->token)
                 ->acceptJson()
                 ->withoutRedirecting()
                 ->connectTimeout(5)
-                ->timeout(15)
-                ->get(rtrim($this->url, '/').self::BASE_PATH.$path, $query);
+                ->timeout(15));
         } catch (ConnectionException) {
             throw new ApiException(__('No answer from :url. Check the address, that sdrtrunk’s web server is on, and the private link to the radio machine.', ['url' => $this->url]));
         }
 
-        if (! $response->ok()) {
-            throw ApiException::fromStatus($response->status(), $response->json('title'));
+        if (! $response->successful() && ! ($missing && $response->notFound())) {
+            throw ApiException::fromStatus($response->status(), $response->json('title'), $response->json('detail'));
         }
 
-        $data = $response->json();
-
-        // Another web server can answer any path with a page of its own
-        return is_array($data) ? $data : throw ApiException::fromStatus(404);
+        return $response;
     }
 }
