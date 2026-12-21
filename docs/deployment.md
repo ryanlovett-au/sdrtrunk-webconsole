@@ -26,6 +26,7 @@ Start from `.env.example` and set at least:
 | `QUEUE_CONNECTION` | `redis` |
 | `REDIS_CLIENT` | `phpredis` |
 | `RELAY_PUBLIC_URL` | empty, so that browsers use `/console` on `APP_URL` (see nginx below) |
+| `RELAY_LISTEN` | `127.0.0.1:6006` unless another app on the server uses that port, as OMS does. Any free port will do; use the same one in nginx. |
 | `MAIL_MAILER` | `resend` |
 | `RESEND_API_KEY` | a sending-access API key from the Resend dashboard |
 | `MAIL_FROM_ADDRESS` | an address on a domain verified in Resend, e.g. `noreply@<your domain>` |
@@ -97,7 +98,7 @@ Reverb is not needed: nothing uses it yet.
 
 ## nginx
 
-The relay listens on `127.0.0.1:6006` and nginx terminates TLS for it. Add to the site's nginx configuration, as
+The relay listens on `127.0.0.1:6006`, or on what `RELAY_LISTEN` says, and nginx terminates TLS for it. Add to the site's nginx configuration, as
 OMS does for its device socket:
 
 ```nginx
@@ -118,7 +119,8 @@ location = /console {
 ```
 
 To check it, open https://sdr.pixelated.cloud/console in a browser. The relay's empty answer (403) is right; a 404 page of
-the app means that nginx doesn't pass the path on, and 502 that the relay isn't running.
+the app means that nginx doesn't pass the path on, 502 that the relay isn't running, and 401 that another app such as
+OMS has the port.
 
 ## Link to sdrtrunk
 
