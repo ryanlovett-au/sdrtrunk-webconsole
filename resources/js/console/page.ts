@@ -1,7 +1,7 @@
 import { AudioEngine } from './audio';
 import { Board, type Card, type Group, isLive, talker } from './board';
 import { ink, type Look, paint } from './colors';
-import { Connection } from './connection';
+import { Connection, relayAddress } from './connection';
 import type { MixerLevels } from './mixer.worklet';
 import { type CardSettings, DEFAULT_SETTINGS, gainsOf, meterOf, type Pan, remember, remembered, SILENT } from './settings';
 import type { Call, Channel, ConsoleConfig, Instance, Layout, RelayMessage } from './types';
@@ -65,7 +65,7 @@ export function radioConsole(config: ConsoleConfig) {
             clock = setInterval(tick, 1000);
 
             connection = new Connection(
-                config.relayUrl ?? `${location.protocol.replace('http', 'ws')}//${location.host}/console`,
+                relayAddress(config.relayUrl, location),
                 config.ticketUrl,
                 document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
                 {
@@ -85,7 +85,8 @@ export function radioConsole(config: ConsoleConfig) {
             if (this.soundWanted) {
                 // Browsers keep the sound off after loading a page, until something on it was clicked or typed
                 startOnGesture = () => {
-                    if (this.soundWanted && !this.soundOn) {
+                    // Letting go of a key that was pressed before the page loaded, as when reloading, doesn't count
+                    if (this.soundWanted && !this.soundOn && navigator.userActivation?.hasBeenActive !== false) {
                         void this.startSound();
                     }
                 };

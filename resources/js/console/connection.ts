@@ -7,6 +7,11 @@ const PING_MS = 25_000;
 /** Close code of the relay for a user who was disabled */
 const CLOSE_DISABLED = 4403;
 
+/** Where the relay is: at the configured address, or else at /console on the address of the page. */
+export function relayAddress(configured: string | null, page: { protocol: string; host: string }): string {
+    return configured || `${page.protocol.replace('http', 'ws')}//${page.host}/console`;
+}
+
 export interface ConnectionHandlers {
     message: (message: RelayMessage) => void;
     audio: (message: ArrayBuffer) => void;

@@ -27,6 +27,6 @@ return [
 
     'listen' => env('RELAY_LISTEN', '127.0.0.1:6006'),
 
-    'public_url' => env('RELAY_PUBLIC_URL'),
+    'public_url' => env('RELAY_PUBLIC_URL') ?: null,
 
 ];
