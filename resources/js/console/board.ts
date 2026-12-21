@@ -6,6 +6,9 @@ const HANG_MS = 2000;
 
 const RECENT_TALKERS = 3;
 
+/** Rows in the summary of a collapsed group */
+const SUMMARY_ROWS = 4;
+
 /** As many calls as the relay keeps */
 const LOG_LENGTH = 200;
 
@@ -17,6 +20,16 @@ export interface Card {
     recent: string[];
     /** The level meter, from 0 to 1 */
     level: number;
+    /** When the card last stopped being idle */
+    since: number;
+}
+
+/** What a collapsed group shows instead of its cards. */
+export interface Summary {
+    /** The cards that aren't idle, longest first, so that rows don't jump about */
+    rows: Card[];
+    /** Cards that aren't idle and have no row */
+    more: number;
 }
 
 export interface Group {
@@ -156,6 +169,13 @@ export class Board {
         return group.cards.filter(isLive).length;
     }
 
+    summary(group: Group): Summary {
+        // The sort keeps the order of the layout for cards that started together
+        const busy = group.cards.filter((card) => card.state !== 'idle').sort((a, b) => a.since - b.since);
+
+        return { rows: busy.slice(0, SUMMARY_ROWS), more: Math.max(0, busy.length - SUMMARY_ROWS) };
+    }
+
     private refreshAll(talkgroupIds: string[]): void {
         for (const id of new Set(talkgroupIds)) {
             if (id in this.cards) {
@@ -172,6 +192,10 @@ export class Board {
         card.recent = [...new Set(calls.map(talker).filter((name) => name !== ''))].slice(0, RECENT_TALKERS);
 
         if (current) {
+            if (card.state === 'idle') {
+                card.since = Date.now();
+            }
+
             this.stopHang(id);
             card.state = current.encrypted ? 'encrypted' : 'active';
             card.talker = talker(current);
@@ -209,5 +233,5 @@ export function talker(call: Call): string {
 }
 
 function idleCard(talkgroup: Talkgroup): Card {
-    return { talkgroup, state: 'idle', talker: '', site: '', recent: [], level: 0 };
+    return { talkgroup, state: 'idle', talker: '', site: '', recent: [], level: 0, since: 0 };
 }

@@ -43,6 +43,7 @@ export function radioConsole(config: ConsoleConfig) {
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     let settingsTimer: ReturnType<typeof setTimeout> | undefined;
     let dragging: { refresh: () => void; stop: () => void } | undefined;
+    let fitEditor: ResizeObserver | undefined;
     /** Changes that weren't sent yet */
     let unsent: SettingsChanges = {};
     let sendSettings: () => void;
@@ -163,6 +164,7 @@ export function radioConsole(config: ConsoleConfig) {
             clearTimeout(reloadTimer);
             this.sendSettings(true);
             dragging?.stop();
+            fitEditor?.disconnect();
             removeEventListener('pagehide', sendSettings);
             document.removeEventListener('visibilitychange', returned);
             removeEventListener('beforeunload', warnUnsaved);
@@ -415,7 +417,18 @@ export function radioConsole(config: ConsoleConfig) {
 
             this.editor = new LayoutEditor(this.layout, talkgroups, 'My layout', this.columns);
             this.$nextTick(() => {
-                dragging = enableDragging(this.$root.querySelector('[data-editor]') as HTMLElement, () => this.editor);
+                const root = this.$root.querySelector('[data-editor]') as HTMLElement;
+                const columns = root.querySelector('[data-drag-columns]') as HTMLElement;
+
+                dragging = enableDragging(root, () => this.editor);
+                // The columns wrap as on the console, which has the whole width: --scale is the share they get
+                fitEditor = new ResizeObserver(() => {
+                    const padding = Number.parseFloat(getComputedStyle(columns).paddingLeft) * 2;
+                    const scale = Math.min(1, (columns.clientWidth - padding) / (root.clientWidth - padding));
+
+                    root.style.setProperty('--scale', scale.toFixed(4));
+                });
+                fitEditor.observe(columns);
             });
         },
 
@@ -444,6 +457,8 @@ export function radioConsole(config: ConsoleConfig) {
         stopEditing() {
             dragging?.stop();
             dragging = undefined;
+            fitEditor?.disconnect();
+            fitEditor = undefined;
             this.editor = null;
         },
 
@@ -537,8 +552,13 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         /** A collapsed group only shows the cards that something is happening on. */
-        visibleCards(group: Group): Card[] {
-            return this.isCollapsed(group) ? group.cards.filter((card) => card.state !== 'idle') : group.cards;
+        /** The dot and status of a row in a collapsed group's summary, coloured as its card */
+        summaryStyle(card: Card): string {
+            const look = this.look(card);
+            const status = paint(look, this.dark);
+            const dot = paint(look === 'encrypted' || look === 'hang-encrypted' ? 'encrypted' : 'active', this.dark);
+
+            return `--dot: ${dot.fill}; --dot-border: ${dot.border}; --status-fill: ${status.fill}; --status-border: ${status.border}; --status-text: ${status.text}`;
         },
 
         groupStyle(group: Group): string {
@@ -548,7 +568,7 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         cardStyle(card: Card): string {
-            const colors = paint(card.talkgroup.color, card.talkgroup.id, this.look(card), this.dark);
+            const colors = paint(this.look(card), this.dark);
 
             return `--card-fill: ${colors.fill}; --card-border: ${colors.border}; --card-text: ${colors.text}; --card-sub: ${colors.secondary}`;
         },
@@ -575,9 +595,9 @@ export function radioConsole(config: ConsoleConfig) {
         channelLabel: (channel: Channel): string => CHANNEL_LABELS[channelState(channel)],
 
         logStyle(call: Call): string {
-            const card = this.board.cardOf(call);
+            const color = ink(this.board.cardOf(call)?.talkgroup.color ?? null, this.dark);
 
-            return card ? `color: ${ink(card.talkgroup.color, card.talkgroup.id, this.dark)}` : '';
+            return color ? `color: ${color}` : '';
         },
 
         logTime: (call: Call): string => new Date(call.started_at).toLocaleTimeString([], { hour12: false }),

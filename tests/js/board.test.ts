@@ -55,6 +55,33 @@ describe('Board', () => {
         expect(card('fire')).toMatchObject({ state: 'idle', talker: '', recent: ['radio 1'] });
     });
 
+    it('sums up a collapsed group, oldest call first, at most four rows', () => {
+        const names = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6'];
+        board.setLayout({ ...own, groups: [{ id: 'a', name: 'Many', cards: names.map((name) => ({ talkgroup: talkgroup(name) })) }] });
+        const group = board.groups[0];
+        const rows = () => board.summary(group).rows.map((row) => row.talkgroup.id);
+
+        expect(board.summary(group)).toEqual({ rows: [], more: 0 });
+
+        board.updateCall(call(1, ['g3']));
+        vi.advanceTimersByTime(10);
+        board.updateCall(call(2, ['g1'], { encrypted: true }));
+        expect(rows()).toEqual(['g3', 'g1']);
+
+        // A call that ends stays in its place while it hangs, and a new call there doesn't move it
+        board.updateCall(call(1, ['g3'], { active: false }));
+        board.updateCall(call(3, ['g3']));
+        expect(rows()).toEqual(['g3', 'g1']);
+
+        for (const [index, name] of ['g2', 'g4', 'g5', 'g6'].entries()) {
+            vi.advanceTimersByTime(10);
+            board.updateCall(call(10 + index, [name]));
+        }
+
+        expect(board.summary(group)).toMatchObject({ rows: [{ state: 'active' }, { state: 'encrypted' }, {}, {}], more: 2 });
+        expect(rows()).toEqual(['g3', 'g1', 'g2', 'g4']);
+    });
+
     it('a new call ends the hang', () => {
         board.updateCall(call(1, ['fire']));
         board.updateCall(call(1, ['fire'], { active: false }));

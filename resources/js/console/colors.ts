@@ -1,6 +1,7 @@
 /**
- * Card colours, as in sdrtrunk's desktop console (ConsoleCardColors). Each card has the colour of its talkgroup, and
- * every text colour keeps a contrast of at least 4.5:1 on its card.
+ * Card colours, as in sdrtrunk's desktop console (ConsoleCardColors). A card's colour says what is happening on it:
+ * orange for a call in the clear, purple for an encrypted one. Every text colour keeps a contrast of at least 4.5:1
+ * on its card.
  */
 export type CardState = 'idle' | 'active' | 'encrypted' | 'hang' | 'hang-encrypted';
 
@@ -62,29 +63,35 @@ const DARK: Palette = {
     logBackground: 0x1e2a3a,
 };
 
-/** For talkgroups without a colour of their own */
-const DEFAULTS = [0xff9447, 0x6cb4ff, 0x3fd6a6, 0xf5d547, 0xd9a8ff, 0x8edb6b, 0xffbf5e, 0x9ccbff];
+/** A call in the clear */
+const RECEIVE = 0xff9447;
 
 const MINIMUM_CONTRAST = 4.5;
 
 const cache = new Map<string, Paint>();
 
-export function paint(color: string | null, key: string, state: Look, dark: boolean): Paint {
-    const base = baseColor(color, key, dark);
-    const id = `${base}/${state}/${dark}`;
+export function paint(state: Look, dark: boolean): Paint {
+    const id = `${state}/${dark}`;
     let result = cache.get(id);
 
     if (!result) {
-        result = compute(base, state, dark);
+        result = compute(lightenFor(RECEIVE, (dark ? DARK : LIGHT).activeSecondary), state, dark);
         cache.set(id, result);
     }
 
     return result;
 }
 
-/** A readable version of the talkgroup's colour, for its name in the activity log. */
-export function ink(color: string | null, key: string, dark: boolean): string {
-    const base = baseColor(color, key, dark);
+/** A readable version of the talkgroup's own colour, for its name in the activity log. None when it has no colour. */
+export function ink(color: string | null, dark: boolean): string | null {
+    // sdrtrunk stores no colour as black
+    const own = color ? parse(color) : 0;
+
+    if (own <= 0) {
+        return null;
+    }
+
+    const base = lightenFor(own, (dark ? DARK : LIGHT).activeSecondary);
 
     return hex(dark ? lightenFor(base, DARK.logBackground) : darken(base));
 }
@@ -121,14 +128,6 @@ function compute(base: number, state: Look, dark: boolean): Paint {
 
 function colors(fill: number, border: number, text: number, secondary: number): Paint {
     return { fill: hex(fill), border: hex(border), text: hex(text), secondary: hex(secondary) };
-}
-
-function baseColor(color: string | null, key: string, dark: boolean): number {
-    // sdrtrunk stores no colour as black
-    const own = color ? parse(color) : 0;
-    const base = own > 0 ? own : DEFAULTS[hash(key) % DEFAULTS.length];
-
-    return lightenFor(base, (dark ? DARK : LIGHT).activeSecondary);
 }
 
 /** A little of the colour on the idle card, reduced until the text is readable on it. */
@@ -186,16 +185,6 @@ function luminance(color: number): number {
     };
 
     return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0);
-}
-
-function hash(text: string): number {
-    let result = 0;
-
-    for (const character of text) {
-        result = (result * 31 + character.charCodeAt(0)) >>> 0;
-    }
-
-    return result;
 }
 
 function hex(color: number): string {

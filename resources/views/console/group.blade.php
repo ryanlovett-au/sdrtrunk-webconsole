@@ -10,8 +10,8 @@
     </button>
     </div>
 
-    <div class="console-cards" x-show="visibleCards(group).length > 0">
-        <template x-for="card in visibleCards(group)" :key="card.talkgroup.id">
+    <div class="console-cards" x-show="! isCollapsed(group) && group.cards.length > 0">
+        <template x-for="card in group.cards" :key="card.talkgroup.id">
             <article class="console-card" :data-state="look(card)" :style="cardStyle(card)">
                 <div class="console-card-row">
                     <h2 class="console-card-name" x-text="card.talkgroup.name" :title="card.talkgroup.name"></h2>
@@ -40,5 +40,21 @@
         </template>
     </div>
 
-    <p class="console-group-empty" x-show="visibleCards(group).length === 0" x-text="group.cards.length === 0 ? @js(__('No talkgroups here.')) : group.cards.length + ' ' + @js(__('talkgroups, none active'))"></p>
+    {{-- A collapsed group lists what is happening in it --}}
+    <template x-if="isCollapsed(group) && group.cards.length > 0">
+        <ul class="console-summary" x-data="{ get summary() { return board.summary(group) } }">
+            <template x-for="card in summary.rows" :key="card.talkgroup.id">
+                <li class="console-summary-row" :style="summaryStyle(card)">
+                    <span class="console-summary-dot" aria-hidden="true"></span>
+                    <span class="console-summary-name" x-text="card.talkgroup.name" :title="card.talkgroup.name"></span>
+                    <span class="console-summary-talker console-mono" x-text="card.talker"></span>
+                    <span class="console-summary-status" x-text="label(card)"></span>
+                </li>
+            </template>
+            <li class="console-summary-more" x-show="summary.more > 0" x-text="'+' + summary.more + ' ' + @js(__('more active'))"></li>
+            <li class="console-summary-idle" x-show="summary.rows.length === 0" x-text="(group.cards.length === 1 ? @js(__('1 talkgroup')) : group.cards.length + ' ' + @js(__('talkgroups'))) + ' · ' + @js(__('no activity'))"></li>
+        </ul>
+    </template>
+
+    <p class="console-group-empty" x-show="group.cards.length === 0">{{ __('No talkgroups here.') }}</p>
 </section>

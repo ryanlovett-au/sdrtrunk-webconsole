@@ -331,6 +331,70 @@
     color: var(--console-text-secondary);
 }
 
+/* A collapsed group: a row for each card that isn't idle, as on the desktop console */
+.console-summary {
+    display: grid;
+    gap: 2px;
+    padding: 6px 12px 8px;
+}
+
+.console-summary-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+}
+
+.console-summary-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid var(--dot-border);
+    border-radius: 50%;
+    background: var(--dot);
+}
+
+.console-summary-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.console-summary-talker {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--console-text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.console-summary-status {
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid var(--status-border);
+    border-radius: 2px;
+    background: var(--status-fill);
+    color: var(--status-text);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.console-summary-more,
+.console-summary-idle {
+    min-height: 26px;
+    color: var(--console-text-secondary);
+    line-height: 26px;
+}
+
+.console-summary-more {
+    padding-left: 18px;
+    font-weight: 700;
+}
+
 .console-card {
     display: grid;
     gap: 4px;
@@ -618,24 +682,28 @@
     min-height: 0;
 }
 
+/*
+ * Columns wrap as on the console: the same widths, scaled by --scale (set by the page) to the room
+ * that the list of unused talkgroups leaves.
+ */
 .console-editor-columns {
     display: flex;
-    align-items: stretch;
-    gap: 12px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    align-content: flex-start;
+    gap: calc(12px * var(--scale, 1));
     min-width: 0;
-    overflow: auto;
+    overflow-y: auto;
     padding: 12px 20px;
 }
 
 .console-editor-column {
     display: flex;
-    flex: var(--column-width) 1 calc(var(--column-width) * 90px + 130px);
+    flex: var(--column-width) 1 calc((var(--column-width) * 266px + 12px) * var(--scale, 1));
     flex-direction: column;
     gap: 8px;
-    height: max-content;
-    min-height: 100%;
     container-type: inline-size;
-    min-width: calc(var(--column-width) * 60px + 140px);
+    min-width: 0;
     padding: 8px;
     border: 1px solid var(--console-group-border);
     border-radius: 6px;
@@ -666,7 +734,6 @@
 
 .console-editor-groups {
     display: flex;
-    flex: 1;
     flex-direction: column;
     gap: 8px;
     min-height: 60px;
@@ -676,17 +743,18 @@
     flex: none;
 }
 
-/* A long group scrolls by itself, so that the whole layout stays in view */
+/* As many talkgroups side by side as cards on the console. A long group scrolls by itself. */
 .console-editor-groups .console-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(min(calc(254px * var(--scale, 1)), 100%), 1fr));
     max-height: 264px;
     overflow-y: auto;
 }
 
+/* On a line of its own, so that it doesn't change how the columns wrap */
 .console-editor-new {
     display: grid;
-    flex: none;
-    width: 130px;
-    min-height: 100%;
+    flex: 1 0 100%;
+    min-height: 88px;
     border: 2px dashed var(--console-group-border);
     border-radius: 6px;
     color: var(--console-text-secondary);

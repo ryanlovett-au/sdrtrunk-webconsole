@@ -5,21 +5,28 @@ const COLORS = [null, '#000000', '#ffffff', '#cc2200', '#0066cc', '#229944', '#1
 const STATES: Look[] = ['idle', 'active', 'muted', 'encrypted', 'hang', 'hang-encrypted'];
 
 describe('card colours', () => {
-    it.each([false, true])('are readable for every talkgroup colour (dark: %s)', (dark) => {
-        for (const color of COLORS) {
-            for (const state of STATES) {
-                const { fill, text, secondary } = paint(color, 'key', state, dark);
+    it.each([false, true])('are readable in every state (dark: %s)', (dark) => {
+        for (const state of STATES) {
+            const { fill, text, secondary } = paint(state, dark);
 
-                expect(contrast(parse(fill), parse(text)), `${color} ${state} text`).toBeGreaterThanOrEqual(4.5);
-                expect(contrast(parse(fill), parse(secondary)), `${color} ${state} secondary`).toBeGreaterThanOrEqual(4.5);
-            }
+            expect(contrast(parse(fill), parse(text)), `${state} text`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(parse(fill), parse(secondary)), `${state} secondary`).toBeGreaterThanOrEqual(4.5);
+        }
 
-            expect(contrast(parse(ink(color, 'key', dark)), dark ? 0x11161d : 0xffffff), `${color} ink`).toBeGreaterThanOrEqual(4.5);
+        for (const color of COLORS.slice(3)) {
+            expect(contrast(parse(ink(color, dark) as string), dark ? 0x11161d : 0xffffff), `${color} ink`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
-    it('gives talkgroups without a colour a fixed one', () => {
-        expect(paint(null, 'a', 'active', false)).toEqual(paint('#000000', 'a', 'active', false));
-        expect(paint(null, 'a', 'active', false)).not.toEqual(paint(null, 'b', 'active', false));
+    it('shows what is happening, not which talkgroup it is', () => {
+        expect(paint('active', false).fill).toBe('#ff9447');
+        expect(paint('encrypted', false).fill).toBe('#c7b5ff');
+        expect(paint('active', false)).not.toEqual(paint('encrypted', false));
+    });
+
+    it('colours the log only for talkgroups with a colour of their own', () => {
+        expect(ink(null, false)).toBeNull();
+        expect(ink('#000000', false)).toBeNull();
+        expect(ink('#0066cc', false)).not.toBeNull();
     });
 });
