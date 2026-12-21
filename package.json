@@ -5,7 +5,7 @@
     "scripts": {
         "build": "vp build",
         "dev": "vp dev",
-        "test": "tsc && vp test run"
+        "test": "tsc && vp test run --config vitest.config.ts"
     },
     "dependencies": {
         "@laravel/passkeys": "^0.2.0",

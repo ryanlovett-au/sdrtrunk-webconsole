@@ -1,12 +1,11 @@
 # Deployment
 
 The production target is a private VPS managed by Laravel Forge: nginx, PHP-FPM, MySQL, Redis and supervisor.
-This document grows with each phase; sections for parts that do not exist yet are marked with the phase that adds
-them.
+It runs at https://sdr.pixelated.cloud. Every push to `main` is deployed.
 
 ## Server
 
-- Forge server with PHP 8.4, MySQL 8 and Redis.
+- Forge server with PHP 8.4, MySQL 8 and Redis 6.2 or newer (the relay uses `GETDEL`).
 - One Forge site for the app, with a Let's Encrypt certificate. The app must be served over HTTPS: browsers only
   allow the audio APIs the console needs on secure pages.
 - Repository: `ryanlovett-au/sdrtrunk-webconsole`, branch `main`.
@@ -88,14 +87,15 @@ Further users are invited from **Administration → Users**. Invitation links la
 
 ## Background processes
 
-| Process | Command | Added in |
-|---|---|---|
-| Scheduler | Forge scheduler (`php artisan schedule:run` every minute) | phase 0 |
-| Horizon | Forge daemon: `php artisan horizon`. Runs the queued jobs; admins can see it at `/horizon`. | phase 1 |
-| Relay | Forge daemon: `php artisan console:relay` | phase 1 |
-| Reverb | Forge daemon: `php artisan reverb:start` | phase 2 |
+| Process | Command |
+|---|---|
+| Scheduler | Forge scheduler (`php artisan schedule:run` every minute). Only collects Horizon's graphs. |
+| Horizon | Forge daemon: `php artisan horizon`. Runs the queued jobs; admins can see it at `/horizon`. |
+| Relay | Forge daemon: `php artisan console:relay`. Without it the consoles stay on "Connecting…". |
 
-## nginx (phase 2 onwards)
+Reverb is not needed: nothing uses it yet.
+
+## nginx
 
 The relay listens on `127.0.0.1:6006` and nginx terminates TLS for it. Add to the site's nginx configuration, as
 OMS does for its device socket:
@@ -117,9 +117,10 @@ location = /console {
 }
 ```
 
-Reverb's browser endpoint (`/app` → `127.0.0.1:6005`) is added in phase 2.
+To check it, open https://sdr.pixelated.cloud/console in a browser. The relay's empty answer (403) is right; a 404 page of
+the app means that nginx doesn't pass the path on, and 502 that the relay isn't running.
 
-## Link to sdrtrunk (phase 1 onwards)
+## Link to sdrtrunk
 
 The relay connects out to sdrtrunk's web server, so nginx is not involved. The VPS needs a private link to the radio
 machine, such as WireGuard, ZeroTier or an SSH reverse tunnel. Never open sdrtrunk's web server to the internet. See
