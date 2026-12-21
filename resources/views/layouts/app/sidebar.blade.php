@@ -22,6 +22,12 @@
                         <flux:sidebar.item icon="users" :href="route('admin.users')" :current="request()->routeIs('admin.users')" wire:navigate>
                             {{ __('Users') }}
                         </flux:sidebar.item>
+                        <flux:sidebar.item icon="signal" :href="route('admin.instances')" :current="request()->routeIs('admin.instances')" wire:navigate>
+                            {{ __('sdrtrunk') }}
+                        </flux:sidebar.item>
+                        <flux:sidebar.item icon="radio" :href="route('admin.talkgroups')" :current="request()->routeIs('admin.talkgroups')" wire:navigate>
+                            {{ __('Talkgroups') }}
+                        </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endcan
             </flux:sidebar.nav>

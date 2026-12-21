@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Livewire\Admin;
+
+use App\Jobs\SyncDirectory;
+use App\Models\Instance;
+use App\Relay\RelayControl;
+use App\Sdrtrunk\ApiClient;
+use App\Sdrtrunk\ApiException;
+use Flux\Flux;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+#[Title('sdrtrunk')]
+class Instances extends Component
+{
+    /** The instance being edited, or null when adding one */
+    #[Locked]
+    public ?string $editingId = null;
+
+    public string $name = '';
+
+    public string $url = '';
+
+    public string $token = '';
+
+    /** Why the last connection test failed. Offers to save anyway. */
+    #[Locked]
+    public ?string $testError = null;
+
+    /**
+     * Every request to this component, including actions, requires the admin role.
+     */
+    public function boot(): void
+    {
+        Gate::authorize('admin');
+    }
+
+    /**
+     * @return Collection<int, Instance>
+     */
+    #[Computed]
+    public function instances(): Collection
+    {
+        return Instance::query()
+            ->withCount(['talkgroups' => fn ($query) => $query->whereNull('removed_at')])
+            ->orderBy('name')
+            ->get();
+    }
+
+    #[Computed]
+    public function relayRunning(): bool
+    {
+        return app(RelayControl::class)->isRunning();
+    }
+
+    public function add(): void
+    {
+        $this->openForm(null);
+    }
+
+    public function edit(string $instanceId): void
+    {
+        $this->openForm(Instance::findOrFail($instanceId));
+    }
+
+    /**
+     * Add or change an instance, after checking that sdrtrunk accepts the address and token.
+     */
+    public function save(RelayControl $relay, bool $withoutTest = false): void
+    {
+        $this->url = rtrim(trim($this->url), '/');
+        $this->token = trim($this->token);
+        $this->testError = null;
+
+        $this->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'url' => ['required', 'string', 'max:255', 'url:http,https', 'regex:#^https?://[^/?\#@]+$#i'],
+            'token' => [$this->editingId === null ? 'required' : 'nullable', 'string', 'max:1000'],
+        ], [
+            'url.regex' => __('Enter only the address and port, for example http://10.0.0.5:8080.'),
+        ]);
+
+        $instance = $this->editingId === null ? new Instance : Instance::findOrFail($this->editingId);
+        $token = $this->token !== '' ? $this->token : $instance->api_token;
+
+        if (! $withoutTest) {
+            try {
+                $client = new ApiClient($this->url, $token);
+                $client->version();
+                $client->checkAliases();
+            } catch (ApiException $e) {
+                $this->testError = $e->getMessage();
+
+                return;
+            }
+        }
+
+        $instance->fill(['name' => $this->name, 'url' => $this->url, 'api_token' => $token])->save();
+        $relay->instancesChanged();
+
+        Flux::modal('instance')->close();
+        Flux::toast(variant: 'success', text: __(':name saved.', ['name' => $instance->name]));
+        $this->reset('editingId', 'name', 'url', 'token');
+    }
+
+    public function setEnabled(string $instanceId, bool $enabled, RelayControl $relay): void
+    {
+        $instance = Instance::findOrFail($instanceId);
+        $instance->update(['enabled' => $enabled]);
+        $relay->instancesChanged();
+
+        Flux::toast(variant: 'success', text: $enabled
+            ? __(':name has been enabled.', ['name' => $instance->name])
+            : __(':name has been disabled.', ['name' => $instance->name]));
+    }
+
+    /**
+     * Copy the aliases again now, rather than when sdrtrunk next reports a change.
+     */
+    public function sync(string $instanceId): void
+    {
+        SyncDirectory::dispatch(Instance::findOrFail($instanceId)->id);
+
+        Flux::toast(text: __('Updating the talkgroups.'));
+    }
+
+    /**
+     * Remove an instance and its talkgroups.
+     */
+    public function delete(string $instanceId, RelayControl $relay): void
+    {
+        $instance = Instance::findOrFail($instanceId);
+        $instance->delete();
+        $relay->instancesChanged();
+
+        Flux::toast(variant: 'success', text: __(':name has been removed.', ['name' => $instance->name]));
+    }
+
+    private function openForm(?Instance $instance): void
+    {
+        $this->resetValidation();
+        $this->reset('token', 'testError');
+        $this->editingId = $instance?->id;
+        $this->name = $instance->name ?? '';
+        $this->url = $instance->url ?? '';
+
+        Flux::modal('instance')->show();
+    }
+}

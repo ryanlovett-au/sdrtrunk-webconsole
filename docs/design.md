@@ -1,6 +1,6 @@
 # SDRTrunk Web Console — Design
 
-Status: phase 0 is built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
+Status: phases 0 and 1 are built. Revised 2026-12-21 to run on an **unmodified sdrtrunk**, using the web API that upstream
 added in December 2026. The earlier design needed a custom module inside sdrtrunk.
 
 Repository: `ryanlovett-au/sdrtrunk-webconsole` on GitHub.
@@ -125,14 +125,15 @@ Instance (one sdrtrunk to connect to)
 |---|---|
 | `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
 | `instances` | `id` (uuid7), `name`, `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
-| `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: protocol with talkgroup values and ranges), `removed_at` |
+| `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: the alias's talkgroups and ranges as sdrtrunk sends them), `numbers` (the same as text), `removed_at` |
 | `console_layouts` | `id`, `user_id`, `name`, `document` (JSON), `schema_version`, `updated_at` |
 
 - **Talkgroups are sdrtrunk aliases.** The directory is a copy of what `GET /api/v1/aliases` returns. sdrtrunk stores
   the alias id in the playlist, so it survives restarts.
 - **Removed aliases are kept** (`removed_at`) so cards that refer to them show as unlinked rather than vanishing. If
   an alias comes back under a new id, for example after loading another playlist, it is matched again by alias list,
-  name and talkgroup.
+  name and talkgroup. An alias with a known id but both another name and other talkgroups is a different alias, from
+  another playlist, and gets its own entry.
 - **Layouts are one JSON document per layout:** groups (name, column, order, collapsed, muted) and cards (talkgroup
   id, order, volume, pan, muted, clear audio alert mode), plus settings (hang time, theme, mono output). Validated by
   a schema on save.
@@ -146,10 +147,13 @@ Instance (one sdrtrunk to connect to)
 ### Setting it up
 
 1. In sdrtrunk, turn on the web server (Settings, or start it with `--web`).
-2. Create an account with the **Listener** role for this app and create an API token for it, limited to
-   `playlist.read`, `events.read` and `audio.listen`. The relay can then listen but cannot change anything.
+2. Create an account with the **Listener** role for this app. Sign in to sdrtrunk's web page as it once and set its
+   password: sdrtrunk refuses the account's tokens until its temporary password is replaced. Then create an API token
+   for it, limited to `playlist.read`, `events.read` and `audio.listen`. The relay can then listen but cannot change
+   anything.
 3. Make the web server reachable from the VPS over a private link.
-4. In this app, an admin adds an instance with the URL and token. The app tests the connection before saving.
+4. In this app, an admin adds it under **Administration → sdrtrunk** with the address and token. The app tests the
+   connection before saving.
 
 sdrtrunk can also run without its desktop window (`--headless`), so the radio machine does not need a screen.
 
@@ -170,7 +174,8 @@ it listens on a network address without TLS.
 
 The API token has to be sent to sdrtrunk, so it is stored encrypted (Laravel's `encrypted` cast) rather than hashed.
 It is never shown again after saving and never logged. An admin replaces it by pasting a new one. When sdrtrunk
-rejects a token, the instance shows **rejected** and the relay stops retrying until an admin changes it.
+rejects a token, the instance shows **Token refused** with the reason. The relay then tries only every 5 minutes, in
+case it is put right in sdrtrunk, and at once when an admin saves a new token.
 
 ## 6. What the relay uses from sdrtrunk
 
@@ -200,6 +205,7 @@ One connection per instance is enough.
 
 - A call carries `callKey`, `protocol`, `system`, `site`, `frequency`, `timeslot`, `to` and `from` (number, formatted
   text, alias name), `patchedTalkgroups`, `aliasList`, `talkerAlias`, `encrypted` and `duplicate`.
+- `audio.end` can arrive before `call.ended`.
 - `callKey` is only unique while sdrtrunk keeps running, so the relay gives each call its own id.
 - sdrtrunk leaves out duplicate calls unless asked, which is what we want.
 - An audio frame is a 20-byte little-endian header (version, kind, subscription id, `callKey`, sequence) followed by
@@ -223,7 +229,7 @@ The web API is new and may change. To keep that contained:
 
 - All knowledge of it lives in one namespace, `App\Sdrtrunk`, which turns its messages into our own objects.
 - Unknown message types and fields are ignored.
-- Real messages captured from sdrtrunk are kept as test fixtures. Capturing them again from a newer version shows
+- Real messages captured from sdrtrunk are kept for the tests and the simulator. Capturing them again from a newer version shows
   what changed.
 
 ## 7. Console protocol (browser ↔ relay)
@@ -317,7 +323,9 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
   side summed, soft limiter, alert tones, and level meters posted to the page about 20 times a second. The desktop
   console's Java classes (`ConsoleAudioEngine`, `ConsoleVoice`, `VoiceGain`, `SoftLimiter`, `AlertTone`) are the
   reference.
-- **Jitter buffer:** each call starts playing once 200 ms is buffered; if a voice's buffer passes 1 s it skips ahead.
+- **Jitter buffer:** each call starts playing once 400 ms is buffered; if a voice's buffer passes 1.5 s it skips ahead.
+  Measured with NBFM from a recording, sdrtrunk delivers audio in bursts about 310 to 340 ms apart, so a shorter buffer
+  would run dry. To be measured again with P25 from a real tuner in phase 3.
   Calls are short, so clock drift between sdrtrunk and the browser does not accumulate.
 - **Clear audio alert:** learned per card from call metadata in the browser (3 consecutive encrypted calls, with an
   Auto / Always / Never override), and stored in the layout.
@@ -353,9 +361,10 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 ## 12. Testing
 
 - **Simulator:** `php artisan console:simulate` runs a stand-in for sdrtrunk's web API: it answers the requests in §6
-  and plays calls from Opus fixture files. The relay connects to it as it would to sdrtrunk. Used for development
+  and plays calls and audio captured from a real sdrtrunk (`resources/simulator/recording.json`, all names made up). The relay connects to it as it would to sdrtrunk. Used for development
   without a radio and for load testing.
-- **Fixtures:** messages captured from a real sdrtrunk, used by the tests of `App\Sdrtrunk` and by the simulator.
+- **Capturing again:** no radio is needed. A stock sdrtrunk started with its own `user.home` and preference store can
+  play a generated FM recording as a tuner, which produces real calls and real Opus audio.
 - **Pest** for the Laravel app and relay message handling (handlers tested with fake connections).
 - **Pest browser tests** for the console page: connect, subscribe, receive a simulated call, card lights up.
 - **End to end:** a stock sdrtrunk nightly build with its own data folder, playing a recording into a local relay.
@@ -365,7 +374,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 | Phase | Scope |
 |---|---|
 | 0 | Done. Laravel Livewire starter kit, roles, admin user management, registration disabled, Pint, Pest, CI, Forge deployment notes. |
-| 1 | Connect to sdrtrunk: capture fixtures from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
+| 1 | Done. Connect to sdrtrunk: capture messages from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
 | 2 | Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
 | 3 | Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
 | 4 | Layout editor and desktop layout import. |

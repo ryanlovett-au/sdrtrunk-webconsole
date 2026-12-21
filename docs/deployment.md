@@ -65,6 +65,10 @@ npm run build
 $FORGE_PHP artisan migrate --force
 $FORGE_PHP artisan optimize
 
+# Forge starts these again with the new code
+$FORGE_PHP artisan horizon:terminate
+$FORGE_PHP artisan console:relay-restart
+
 ( flock -w 10 9 || exit 1
     echo 'Restarting FPM...'; sudo -S service $FORGE_PHP_FPM reload ) 9>/tmp/fpmlock
 ```
@@ -86,8 +90,7 @@ Further users are invited from **Administration → Users**. Invitation links la
 | Process | Command | Added in |
 |---|---|---|
 | Scheduler | Forge scheduler (`php artisan schedule:run` every minute) | phase 0 |
-| Queue worker | Forge queue worker on the `redis` connection | phase 0, replaced by Horizon in phase 1 |
-| Horizon | Forge daemon: `php artisan horizon` | phase 1 |
+| Horizon | Forge daemon: `php artisan horizon`. Runs the queued jobs; admins can see it at `/horizon`. | phase 1 |
 | Relay | Forge daemon: `php artisan console:relay` | phase 1 |
 | Reverb | Forge daemon: `php artisan reverb:start` | phase 2 |
 

@@ -10,13 +10,19 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
+        "clue/redis-react": "^2.8",
         "laravel/chisel": "^0.1.0",
         "laravel/fortify": "^1.37.2",
         "laravel/framework": "^13.17",
+        "laravel/horizon": "^5.52",
         "laravel/tinker": "^3.0",
         "livewire/blaze": "^1.0",
         "livewire/flux": "^2.13.1",
         "livewire/livewire": "^4.1",
+        "ratchet/pawl": "^0.4.3",
+        "ratchet/rfc6455": "^0.4.1",
+        "react/event-loop": "^1.6",
+        "react/socket": "^1.17",
         "resend/resend-laravel": "^1.7"
     },
     "require-dev": {
