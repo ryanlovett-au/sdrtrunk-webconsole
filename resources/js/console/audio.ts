@@ -17,11 +17,25 @@ const ALERT_GAP_S = 0.03;
 const ALERT_RAMP_S = 0.01;
 const ALERT_LEVEL = 0.25;
 
+/** Safari's Audio Session API, which other browsers don't have */
+interface AudioSessionNavigator {
+    audioSession?: { type: string };
+}
+
 /**
  * Plays the audio messages of the relay, see docs/protocol.md.
+ *
+ * Phones stop the sound of a page when the screen locks, unless it plays as media would. So the page asks for a playback
+ * audio session (Safari), and on a touch screen the sound goes through an audio element, which the phone also shows on
+ * its lock screen.
  */
 export class AudioEngine {
     private context: AudioContext | null = null;
+
+    /** On a touch screen, what plays the sound */
+    private player: HTMLAudioElement | null = null;
+
+    private lastVolume = 1;
 
     private mixer: AudioWorkletNode | null = null;
 
@@ -47,10 +61,22 @@ export class AudioEngine {
      * otherwise leave the sound suspended, in which case this can be called again.
      */
     async start(volume: number): Promise<void> {
+        this.lastVolume = volume;
+
         if (!this.context) {
+            const session = (navigator as AudioSessionNavigator).audioSession;
+
+            if (session) {
+                // Goes on when the screen locks, and isn't muted by the silent switch
+                session.type = 'playback';
+            }
+
             const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
             this.context = context;
             context.onstatechange = () => this.onState(context === this.context && context.state === 'running');
+
+            // Started now, while the click that turned the sound on still allows it
+            const output = matchMedia('(pointer: coarse)').matches ? this.play(context) : context.destination;
 
             [this.createDecoder] = await Promise.all([decoderFactory(), context.audioWorklet.addModule(workletUrl)]);
 
@@ -62,15 +88,59 @@ export class AudioEngine {
             this.mixer = new AudioWorkletNode(context, 'console-mixer', { numberOfInputs: 0, outputChannelCount: [2] });
             this.mixer.port.onmessage = ({ data }: MessageEvent<MixerLevels>) => this.onLevels(data);
             this.volume = new GainNode(context, { gain: volume });
-            this.mixer.connect(this.volume).connect(context.destination);
+            this.mixer.connect(this.volume).connect(this.player ? output : context.destination);
         }
 
         void this.context.resume();
+        void this.player?.play().catch(() => undefined);
+    }
+
+    /**
+     * Plays the sound through an audio element, as media. When the browser doesn't allow that, the sound goes straight
+     * to the speakers instead.
+     */
+    private play(context: AudioContext): AudioNode {
+        const output = new MediaStreamAudioDestinationNode(context);
+        const player = new Audio();
+        player.srcObject = output.stream;
+        this.player = player;
+
+        player.play().catch(() => {
+            if (this.player === player) {
+                this.player = null;
+                this.volume?.disconnect();
+                this.volume?.connect(context.destination);
+            }
+        });
+
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = new MediaMetadata({ title: document.title, artist: 'Radio console' });
+            navigator.mediaSession.setActionHandler('pause', () => this.stop());
+            navigator.mediaSession.setActionHandler('play', () => void this.start(this.lastVolume));
+        }
+
+        return output;
+    }
+
+    /**
+     * Picks the sound up again when the page is back in front, in case the phone stopped it.
+     */
+    resume(): void {
+        if (this.context && this.context.state !== 'running' && this.context.state !== 'closed') {
+            void this.start(this.lastVolume);
+        }
     }
 
     stop(): void {
         const context = this.context;
         this.context = this.mixer = this.volume = null;
+
+        if (this.player) {
+            this.player.pause();
+            this.player.srcObject = null;
+            this.player = null;
+        }
+
         this.endTimers.forEach(clearTimeout);
         this.endTimers.clear();
         this.decoders.forEach((decoder) => void decoder.finish());
@@ -80,6 +150,7 @@ export class AudioEngine {
     }
 
     setVolume(volume: number): void {
+        this.lastVolume = volume;
         this.volume?.gain.setTargetAtTime(volume, this.volume.context.currentTime, 0.02);
     }
 

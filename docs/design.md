@@ -322,6 +322,11 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
   gets a red border and a CLEAR status. The relay learns which talkgroups are normally encrypted, as the desktop console
   does (3 encrypted calls in a row, forgotten after 5 in the clear), so that every browser agrees and nothing is lost
   while no browser is open; a queued job keeps it in `talkgroups`. There is no Always / Never override yet.
+- **Phones:** a phone stops the sound of a page when its screen locks, unless the page plays as media would. The page
+  asks for a playback audio session (Safari's `navigator.audioSession`, which also keeps the silent switch from muting
+  it), and on a touch screen sends the mix through an `<audio>` element, which shows on the lock screen with a pause
+  button. When the page is back in front, sound that the phone stopped starts again. On a phone the channels are one
+  row of names and states, and layouts are edited on a bigger screen.
 - HTTPS is required for AudioWorklet and WebCodecs; production is always TLS. `localhost` is the only plain-HTTP
   exception.
 

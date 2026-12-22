@@ -1,5 +1,5 @@
 <x-layouts::console :title="__('Console')">
-    <div class="console" x-data="radioConsole({{ Js::from($config) }})">
+    <div class="console" x-data="radioConsole({{ Js::from($config) }})" :data-editing="editor !== null">
         <header class="console-header">
             <h1 class="console-title">{{ __('Radio console') }}</h1>
 
@@ -108,8 +108,6 @@
         </main>
 
         <section class="console-log" aria-label="{{ __('Activity log') }}" x-show="! editor" :style="logStyles()">
-            <div class="console-log-handle" x-show="logOpen" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="{{ __('Height of the activity log') }}" title="{{ __('Drag to resize, double-click to reset') }}"
-                @pointerdown.prevent="resizeLog($event); $el.focus()" @dblclick="setLogHeight(null)" @keydown.up.prevent="nudgeLog(24, $event)" @keydown.down.prevent="nudgeLog(-24, $event)"></div>
             <div class="console-log-title">
                 <button type="button" class="console-group-toggle console-log-toggle" @click="toggleLog()" :aria-expanded="logOpen">
                     <svg class="console-chevron" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5 7 9.5 11.5 5" /></svg>
@@ -152,6 +150,8 @@
                     </tbody>
                 </table>
             </div>
+            <div class="console-log-handle" x-show="logOpen" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="{{ __('Height of the activity log') }}" title="{{ __('Drag to resize, double-click to reset') }}"
+                @pointerdown.prevent="resizeLog($event); $el.focus()" @dblclick="setLogHeight(null)" @keydown.down.prevent="nudgeLog(24, $event)" @keydown.up.prevent="nudgeLog(-24, $event)"></div>
         </section>
     </div>
 </x-layouts::console>

@@ -119,6 +119,11 @@ export function radioConsole(config: ConsoleConfig) {
                 if (document.visibilityState === 'visible' && this.editor === null) {
                     this.reloadLayout();
                 }
+
+                // A phone can have stopped the sound while it was locked
+                if (document.visibilityState === 'visible' && this.soundWanted) {
+                    audio.resume();
+                }
             };
             document.addEventListener('visibilitychange', returned);
             warnUnsaved = (event) => this.editor?.isChanged() && event.preventDefault();
@@ -600,7 +605,8 @@ export function radioConsole(config: ConsoleConfig) {
         resizeLog(event: PointerEvent) {
             const handle = event.currentTarget as HTMLElement;
             const height = handle.parentElement!.offsetHeight;
-            const move = ({ clientY }: PointerEvent) => this.setLogHeight(height + event.clientY - clientY);
+            // The handle is at the bottom of the log, which grows downwards
+            const move = ({ clientY }: PointerEvent) => this.setLogHeight(height + clientY - event.clientY);
 
             handle.setPointerCapture(event.pointerId);
             handle.addEventListener('pointermove', move);
