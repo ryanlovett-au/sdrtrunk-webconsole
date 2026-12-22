@@ -50,6 +50,9 @@ class Simulator
 
     private float $startedAt;
 
+    /** @var array<int, int> versions of the aliases that were changed, by alias id */
+    private array $versions = [];
+
     private int $position = 0;
 
     private int $round = 0;
@@ -119,7 +122,14 @@ class Simulator
         $connection->on('data', $read = function (string $data) use (&$buffer, &$read, $connection): void {
             $buffer .= $data;
 
-            if (str_contains($buffer, "\r\n\r\n")) {
+            $end = strpos($buffer, "\r\n\r\n");
+
+            // A request with a body is only complete when all of it arrived
+            if ($end !== false && preg_match('/^content-length:\s*(\d+)/im', substr($buffer, 0, $end), $length) === 1 && strlen($buffer) < $end + 4 + (int) $length[1]) {
+                return;
+            }
+
+            if ($end !== false) {
                 $connection->removeListener('data', $read);
                 $this->respond($connection, Message::parseRequest($buffer));
             }
@@ -143,9 +153,15 @@ class Simulator
             }
         } elseif ($path === ApiClient::BASE_PATH.'/system') {
             $this->json($connection, 200, $this->recording['system']);
+        } elseif ($path === ApiClient::BASE_PATH.'/auth/me') {
+            $this->json($connection, 200, ['permissions' => ['playlist.read', 'playlist.write', 'events.read', 'audio.listen']]);
+        } elseif ($path === ApiClient::BASE_PATH.'/aliases' && $request->getMethod() === 'POST') {
+            $this->createAlias($connection, (array) json_decode((string) $request->getBody(), true));
         } elseif ($path === ApiClient::BASE_PATH.'/aliases') {
             parse_str($request->getUri()->getQuery(), $query);
             $this->aliases($connection, (int) ($query['cursor'] ?? 0), max(1, (int) ($query['limit'] ?? 50)));
+        } elseif (preg_match('#^'.ApiClient::BASE_PATH.'/aliases/(\d+)$#', $path, $match) === 1) {
+            $this->alias($connection, $request, (int) $match[1]);
         } else {
             $this->json($connection, 404, ['title' => 'Not found', 'status' => 404]);
         }
@@ -166,16 +182,95 @@ class Simulator
     }
 
     /**
-     * @param  array<string, mixed>  $body
+     * An alias: read, changed with a JSON merge patch, or deleted. Changes need the version that was read.
      */
-    private function json(ConnectionInterface $connection, int $status, array $body): void
+    private function alias(ConnectionInterface $connection, RequestInterface $request, int $id): void
+    {
+        $index = array_find_key($this->recording['aliases'], fn (array $alias): bool => $alias['id'] === $id);
+        $version = '"'.($this->versions[$id] ?? 1).'"';
+
+        if ($index === null) {
+            $this->json($connection, 404, ['title' => 'Not found', 'status' => 404]);
+
+            return;
+        }
+
+        if ($request->getMethod() === 'GET') {
+            $this->json($connection, 200, $this->recording['aliases'][$index], ['ETag' => $version]);
+
+            return;
+        }
+
+        if ($request->getHeaderLine('If-Match') !== $version) {
+            $this->json($connection, 412, ['title' => 'Precondition failed', 'status' => 412]);
+
+            return;
+        }
+
+        if ($request->getMethod() === 'DELETE') {
+            array_splice($this->recording['aliases'], $index, 1);
+            $this->publish('playlist', ['type' => 'alias.deleted', 'id' => $id]);
+            $connection->end(Message::toString(new Response(204, ['Connection' => 'close'])));
+
+            return;
+        }
+
+        $alias = array_merge($this->recording['aliases'][$index], (array) json_decode((string) $request->getBody(), true));
+
+        if ($this->invalid($connection, $alias)) {
+            return;
+        }
+
+        $this->recording['aliases'][$index] = $alias;
+        $this->versions[$id] = ($this->versions[$id] ?? 1) + 1;
+        $this->publish('playlist', ['type' => 'alias.updated', 'id' => $id]);
+        $this->json($connection, 200, $alias, ['ETag' => '"'.$this->versions[$id].'"']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $alias
+     */
+    private function createAlias(ConnectionInterface $connection, array $alias): void
+    {
+        if ($this->invalid($connection, $alias)) {
+            return;
+        }
+
+        $alias = ['id' => max([0, ...array_column($this->recording['aliases'], 'id')]) + 1] + $alias;
+        $this->recording['aliases'][] = $alias;
+        $this->publish('playlist', ['type' => 'alias.created', 'id' => $alias['id']]);
+        $this->json($connection, 201, $alias, ['ETag' => '"1"']);
+    }
+
+    /**
+     * Answers an alias that sdrtrunk would refuse.
+     *
+     * @param  array<string, mixed>  $alias
+     */
+    private function invalid(ConnectionInterface $connection, array $alias): bool
+    {
+        $missing = array_filter(['name', 'list'], fn (string $field): bool => trim((string) ($alias[$field] ?? '')) === '');
+
+        if ($missing !== []) {
+            $this->json($connection, 400, ['title' => 'Bad request', 'status' => 400, 'detail' => implode(', ', $missing).' is required']);
+        }
+
+        return $missing !== [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     * @param  array<string, string>  $headers
+     */
+    private function json(ConnectionInterface $connection, int $status, array $body, array $headers = []): void
     {
         $content = (string) json_encode($body);
 
         $connection->end(Message::toString(new Response($status, [
-            'Content-Type' => $status === 200 ? 'application/json' : 'application/problem+json',
+            'Content-Type' => $status < 300 ? 'application/json' : 'application/problem+json',
             'Content-Length' => (string) strlen($content),
             'Connection' => 'close',
+            ...$headers,
         ], $content)));
     }
 

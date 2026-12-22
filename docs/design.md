@@ -162,10 +162,11 @@ Instance (one sdrtrunk to connect to)
 ### Setting it up
 
 1. In sdrtrunk, turn on the web server (Settings, or start it with `--web`).
-2. Create an account with the **Listener** role for this app. Sign in to sdrtrunk's web page as it once and set its
+2. Create an account with the **Operator** role for this app. Sign in to sdrtrunk's web page as it once and set its
    password: sdrtrunk refuses the account's tokens until its temporary password is replaced. Then create an API token
-   for it, limited to `playlist.read`, `events.read` and `audio.listen`. The relay can then listen but cannot change
-   anything.
+   for it, limited to `playlist.read`, `playlist.write`, `events.read` and `audio.listen`: enough to listen and to edit
+   aliases on the Talkgroups page, but not to manage sdrtrunk's users or settings. Without `playlist.write` (for example
+   with the **Listener** role) everything works except that the Talkgroups page is read only.
 3. Make the web server reachable from the VPS over a private link.
 4. In this app, an admin adds it under **Administration → sdrtrunk** with the address and token. The app tests the
    connection before saving.
@@ -307,8 +308,15 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 
 ## 10. UI
 
-- **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status), talkgroup
-  directory (search, sync now).
+- **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status).
+- **Talkgroup editor** (admins, Administration → Talkgroups): sdrtrunk's aliases as a spreadsheet, as in the desktop
+  console's alias sheet: alias list, group, name, protocol, talkgroups, colour, icon, listen, record and stream. Arrow
+  keys, typing over a cell, copy and paste with Excel and Google Sheets (pasting past the last row adds aliases), fill
+  down, delete, undo and redo. Nothing changes in sdrtrunk until Save, which sends each alias only the columns that
+  changed, with the version it was read at, so that edits made elsewhere aren't undone; what sdrtrunk refuses is
+  explained on its row. Identifiers without a column (radio ids, other kinds of talkgroup) and alias actions are kept.
+  Rows are read from sdrtrunk whenever the page opens, and only the rows in sight are drawn, so long playlists stay
+  quick. Not yet: pasting a RadioReference talkgroup table.
 - **Standard layout:** everyone starts with the same one: a card for every talkgroup, grouped by the alias
   groups in sdrtrunk. The groups of an imported desktop console come first. Each operator can collapse groups, which then list only their busy talkgroups, as the desktop console does.
 - **Layout editor:** on the console page itself, while calls go on. It shows the columns as the console does: they wrap the same

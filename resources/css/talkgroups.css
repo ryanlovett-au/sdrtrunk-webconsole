@@ -1,0 +1,186 @@
+/*
+ * The talkgroup editor's spreadsheet. Rows have a fixed height (ROW_HEIGHT in talkgroups/page.ts), so that only the
+ * rows in sight are drawn.
+ */
+
+.talkgroup-sheet {
+    --sheet-columns: 3rem 9rem 9rem minmax(12rem, 1.5fr) 7.5rem 9rem 7.5rem 7rem 8rem 5rem minmax(8rem, 1fr);
+    --sheet-border: var(--color-zinc-200);
+    --sheet-head: var(--color-zinc-100);
+    --sheet-bg: var(--color-white);
+    --sheet-selected: rgb(37 99 235 / 0.1);
+    --sheet-focus: #2563eb;
+    --sheet-changed: #fff7d6;
+    --sheet-problem: #fde2e0;
+    --sheet-problem-text: #b42318;
+    --sheet-muted: var(--color-zinc-500);
+
+    position: relative;
+    flex: 1;
+    min-height: 12rem;
+    overflow: auto;
+    border: 1px solid var(--sheet-border);
+    border-radius: 0.5rem;
+    background: var(--sheet-bg);
+    font-size: 13px;
+    outline: none;
+    user-select: none;
+}
+
+.dark .talkgroup-sheet {
+    --sheet-border: var(--color-zinc-700);
+    --sheet-head: var(--color-zinc-800);
+    --sheet-bg: var(--color-zinc-900);
+    --sheet-selected: rgb(96 165 250 / 0.16);
+    --sheet-focus: #60a5fa;
+    --sheet-changed: #3a3214;
+    --sheet-problem: #4a1d1a;
+    --sheet-problem-text: #ff8a80;
+    --sheet-muted: var(--color-zinc-400);
+}
+
+.talkgroup-sheet:focus-visible {
+    box-shadow: 0 0 0 2px var(--sheet-focus);
+}
+
+.talkgroup-sheet-row {
+    display: grid;
+    grid-template-columns: var(--sheet-columns);
+    width: max-content;
+    min-width: 100%;
+    height: 32px;
+}
+
+.talkgroup-sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--sheet-head);
+    font-weight: 600;
+}
+
+.talkgroup-sheet-body {
+    position: relative;
+}
+
+.talkgroup-sheet-body .talkgroup-sheet-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.talkgroup-sheet-cell,
+.talkgroup-sheet-gutter {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding: 0 8px;
+    border-right: 1px solid var(--sheet-border);
+    border-bottom: 1px solid var(--sheet-border);
+    background: var(--sheet-bg);
+    white-space: nowrap;
+}
+
+.talkgroup-sheet-head .talkgroup-sheet-cell,
+.talkgroup-sheet-head .talkgroup-sheet-gutter,
+.talkgroup-sheet-gutter {
+    background: var(--sheet-head);
+}
+
+.talkgroup-sheet-gutter {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    justify-content: flex-end;
+    color: var(--sheet-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.talkgroup-sheet-head .talkgroup-sheet-gutter {
+    z-index: 3;
+}
+
+.talkgroup-sheet-value {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.talkgroup-sheet-value > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.talkgroup-sheet-swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 1px solid rgb(0 0 0 / 0.25);
+    border-radius: 50%;
+}
+
+.talkgroup-sheet-cell[data-state='changed'] {
+    background: var(--sheet-changed);
+}
+
+.talkgroup-sheet-cell[data-state='problem'] {
+    background: var(--sheet-problem);
+    color: var(--sheet-problem-text);
+}
+
+.talkgroup-sheet-cell[data-state='locked'] {
+    color: var(--sheet-muted);
+    font-style: italic;
+}
+
+.talkgroup-sheet-cell[data-selected='true']::after {
+    position: absolute;
+    inset: 0;
+    background: var(--sheet-selected);
+    content: '';
+    pointer-events: none;
+}
+
+.talkgroup-sheet-cell[data-focus='true'] {
+    z-index: 1;
+    box-shadow: inset 0 0 0 2px var(--sheet-focus);
+}
+
+.talkgroup-sheet-row[data-state='new'] .talkgroup-sheet-gutter {
+    color: #1e7a55;
+    font-weight: 700;
+}
+
+.talkgroup-sheet-row[data-state='deleted'] .talkgroup-sheet-cell {
+    color: var(--sheet-muted);
+    text-decoration: line-through;
+}
+
+.talkgroup-sheet-row[data-state='error'] .talkgroup-sheet-gutter {
+    background: var(--sheet-problem);
+    color: var(--sheet-problem-text);
+    font-weight: 700;
+}
+
+.talkgroup-sheet-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0 6px;
+    border: 2px solid var(--sheet-focus);
+    background: var(--sheet-bg);
+    font: inherit;
+    outline: none;
+    user-select: text;
+}
+
+.talkgroup-sheet-empty {
+    padding: 1rem;
+    color: var(--sheet-muted);
+}

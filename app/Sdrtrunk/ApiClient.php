@@ -50,6 +50,18 @@ class ApiClient
      */
     public function aliases(): array
     {
+        return array_map(Alias::fromArray(...), $this->aliasRecords());
+    }
+
+    /**
+     * Every alias of the loaded playlist, as sdrtrunk sends it.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws ApiException
+     */
+    public function aliasRecords(): array
+    {
         $aliases = [];
         $cursor = null;
 
@@ -61,7 +73,7 @@ class ApiClient
             }
 
             foreach ($page['items'] as $item) {
-                $aliases[] = Alias::fromArray($item);
+                $aliases[] = (array) $item;
             }
 
             $previous = $cursor;
@@ -69,6 +81,59 @@ class ApiClient
         } while ($cursor !== null && $cursor !== $previous);
 
         return $aliases;
+    }
+
+    /**
+     * An alias, with the version that a change to it has to name.
+     *
+     * @return array{alias: array<string, mixed>, version: string}
+     *
+     * @throws ApiException
+     */
+    public function alias(int $id): array
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->get('/aliases/'.$id), missing: true);
+
+        if ($response->notFound()) {
+            throw new ApiException(__('sdrtrunk no longer has this alias. Reload to see what it has now.'));
+        }
+
+        return ['alias' => (array) $response->json(), 'version' => (string) $response->header('ETag')];
+    }
+
+    /**
+     * @param  array<string, mixed>  $alias
+     * @return array<string, mixed> the alias as sdrtrunk made it, with its id
+     *
+     * @throws ApiException
+     */
+    public function createAlias(array $alias): array
+    {
+        return (array) $this->send(fn (PendingRequest $request): Response => $request->post('/aliases', $alias))->json();
+    }
+
+    /**
+     * Changes the fields that are given, and clears those that are null.
+     *
+     * @param  array<string, mixed>  $changes
+     * @param  string  $version  of the alias that the changes were made to
+     * @return array<string, mixed> the alias as it is now
+     *
+     * @throws ApiException
+     */
+    public function patchAlias(int $id, array $changes, string $version): array
+    {
+        return (array) $this->send(fn (PendingRequest $request): Response => $request
+            ->withHeader('If-Match', $version)
+            ->patch('/aliases/'.$id, $changes))->json();
+    }
+
+    /**
+     * @throws ApiException
+     */
+    public function deleteAlias(int $id, string $version): void
+    {
+        $this->send(fn (PendingRequest $request): Response => $request->withHeader('If-Match', $version)->delete('/aliases/'.$id));
     }
 
     /**

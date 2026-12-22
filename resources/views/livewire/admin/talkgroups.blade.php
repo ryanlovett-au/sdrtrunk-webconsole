@@ -1,15 +1,12 @@
-<section class="w-full">
-    <div class="mb-6">
-        <flux:heading size="xl" level="1">{{ __('Talkgroups') }}</flux:heading>
-        <flux:subheading>{{ __('Copied from the aliases in sdrtrunk, which is where to change them.') }}</flux:subheading>
-    </div>
-
-    <div class="mb-4 flex flex-wrap gap-4">
-        <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search by name, group or number')" class="max-w-sm" />
+<section class="flex h-[calc(100dvh-3rem)] w-full flex-col lg:h-[calc(100dvh-4rem)]">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <flux:heading size="xl" level="1">{{ __('Talkgroups') }}</flux:heading>
+            <flux:subheading>{{ __('sdrtrunk’s aliases. Edit them as in a spreadsheet; nothing changes in sdrtrunk until you save.') }}</flux:subheading>
+        </div>
 
         @if ($this->instances->count() > 1)
             <flux:select wire:model.live="instance" class="max-w-xs" :aria-label="__('sdrtrunk')">
-                <flux:select.option value="">{{ __('Every sdrtrunk') }}</flux:select.option>
                 @foreach ($this->instances as $option)
                     <flux:select.option :value="$option->id">{{ $option->name }}</flux:select.option>
                 @endforeach
@@ -17,34 +14,120 @@
         @endif
     </div>
 
-    @if ($this->talkgroups->isEmpty())
-        <flux:text>{{ $search === '' ? __('No talkgroups yet. They appear once sdrtrunk is connected.') : __('No talkgroups match the search.') }}</flux:text>
-    @else
-        <flux:table :paginate="$this->talkgroups">
-            <flux:table.columns>
-                <flux:table.column>{{ __('Name') }}</flux:table.column>
-                <flux:table.column>{{ __('Number') }}</flux:table.column>
-                <flux:table.column>{{ __('Group') }}</flux:table.column>
-                <flux:table.column>{{ __('Alias list') }}</flux:table.column>
-                <flux:table.column>{{ __('sdrtrunk') }}</flux:table.column>
-            </flux:table.columns>
+    <div wire:key="editor-{{ $instance }}" x-data="talkgroupEditor($wire)" class="flex min-h-0 flex-1 flex-col gap-3">
+        <template x-if="error">
+            <flux:callout variant="danger" icon="x-circle" :heading="__('sdrtrunk could not be read')">
+                <flux:callout.text x-text="error"></flux:callout.text>
+            </flux:callout>
+        </template>
 
-            <flux:table.rows>
-                @foreach ($this->talkgroups as $talkgroup)
-                    <flux:table.row :key="$talkgroup->id">
-                        <flux:table.cell variant="strong">
-                            <span class="flex items-center gap-2">
-                                <span class="size-3 shrink-0 rounded-full border border-zinc-300 dark:border-zinc-600" @if ($talkgroup->color) style="background-color: {{ $talkgroup->color }}" @endif></span>
-                                {{ $talkgroup->name }}
-                            </span>
-                        </flux:table.cell>
-                        <flux:table.cell>{{ $talkgroup->numbers }}</flux:table.cell>
-                        <flux:table.cell>{{ $talkgroup->alias_group ?? '–' }}</flux:table.cell>
-                        <flux:table.cell>{{ $talkgroup->alias_list }}</flux:table.cell>
-                        <flux:table.cell>{{ $talkgroup->instance?->name }}</flux:table.cell>
-                    </flux:table.row>
-                @endforeach
-            </flux:table.rows>
-        </flux:table>
-    @endif
+        <template x-if="! loading && ! error && ! writable">
+            <flux:callout variant="warning" icon="lock-closed" :heading="__('Read only')">
+                <flux:callout.text>{{ __('The sdrtrunk account that this app connects with can’t change aliases. In sdrtrunk, give the account the Operator role and create a token that also has playlist.write, then replace the token under sdrtrunk here.') }}</flux:callout.text>
+            </flux:callout>
+        </template>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <flux:input size="sm" icon="magnifying-glass" class="max-w-64" :placeholder="__('Filter')" x-model="filter" @input="setFilter($event.target.value)" :aria-label="__('Filter talkgroups')" />
+
+            <template x-if="writable">
+                <div class="flex flex-wrap items-center gap-2">
+                    <flux:button size="sm" icon="plus" @click="addRow()">{{ __('Add row') }}</flux:button>
+                    <flux:button size="sm" icon="trash" @click="toggleDeleted()" x-bind:disabled="selectedRows() === 0"><span x-text="deleteLabel()"></span></flux:button>
+                    <flux:button size="sm" icon="arrow-uturn-left" @click="undo()" x-bind:disabled="! sheet.canUndo" :aria-label="__('Undo')" :tooltip="__('Undo')" />
+                    <flux:button size="sm" icon="arrow-uturn-right" @click="redo()" x-bind:disabled="! sheet.canRedo" :aria-label="__('Redo')" :tooltip="__('Redo')" />
+                </div>
+            </template>
+
+            <flux:button size="sm" variant="ghost" icon="arrow-path" @click="load()" x-bind:disabled="loading || saving">{{ __('Reload') }}</flux:button>
+
+            <div class="ms-auto flex items-center gap-3">
+                <flux:text size="sm" x-show="message" x-text="message"></flux:text>
+                <flux:text size="sm" class="text-red-600! dark:text-red-400!" x-show="problems() > 0" x-text="problems() === 1 ? @js(__('1 cell needs fixing')) : problems() + ' ' + @js(__('cells need fixing'))"></flux:text>
+                <template x-if="writable">
+                    <flux:button size="sm" variant="primary" @click="save()" x-bind:disabled="saving || pending() === 0 || problems() > 0">
+                        <span x-text="saving ? @js(__('Saving…')) : pending() === 0 ? @js(__('Saved')) : (pending() === 1 ? @js(__('Save 1 change')) : @js(__('Save')) + ' ' + pending() + ' ' + @js(__('changes')))"></span>
+                    </flux:button>
+                </template>
+            </div>
+        </div>
+
+        <div
+            class="talkgroup-sheet"
+            x-ref="grid"
+            tabindex="0"
+            role="grid"
+            aria-label="{{ __('Talkgroups') }}"
+            :aria-rowcount="sheet.view.length + 1"
+            @keydown="gridKey($event)"
+            @copy="copy($event)"
+            @cut="cut($event)"
+            @paste="paste($event)"
+            @scroll.passive="scrollTop = $el.scrollTop"
+        >
+            <div class="talkgroup-sheet-row talkgroup-sheet-head" role="row">
+                <div class="talkgroup-sheet-gutter" role="columnheader"></div>
+                <template x-for="(column, c) in columns" :key="column">
+                    <div class="talkgroup-sheet-cell" role="columnheader" x-text="labels[column]"></div>
+                </template>
+            </div>
+
+            <div class="talkgroup-sheet-body" :style="spacerStyle()">
+                <template x-for="item in shown()" :key="item.row.key">
+                    <div class="talkgroup-sheet-row" role="row" :style="rowStyle(item.index)" :data-state="rowState(item.row)" :aria-rowindex="item.index + 2">
+                        <div class="talkgroup-sheet-gutter" role="rowheader" :title="rowTitle(item.row)" @mousedown.prevent="selectRows(item.index, $event.shiftKey)">
+                            <span x-text="item.row.error ? '!' : item.row.id === null ? '+' : item.index + 1"></span>
+                        </div>
+                        <template x-for="(column, c) in columns" :key="column">
+                            <div
+                                class="talkgroup-sheet-cell"
+                                role="gridcell"
+                                :data-state="cellState(item.row, column)"
+                                :data-selected="isSelected(item.index, c)"
+                                :data-focus="isFocus(item.index, c)"
+                                :title="cellTitle(item.row, column)"
+                                @mousedown="pointerDown($event, item.index, c)"
+                                @mouseover="pointerOver(item.index, c)"
+                                @dblclick="startEditing()"
+                            >
+                                <template x-if="isEditing(item.index, c)">
+                                    <input
+                                        x-ref="input"
+                                        class="talkgroup-sheet-input"
+                                        x-model="editing.value"
+                                        :list="choices[column] ? 'talkgroup-choices-' + column : null"
+                                        @keydown.stop="editorKey($event)"
+                                        @blur="commit()"
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                    >
+                                </template>
+                                <template x-if="! isEditing(item.index, c)">
+                                    <span class="talkgroup-sheet-value">
+                                        <span x-show="column === 'color' && item.row.color" class="talkgroup-sheet-swatch" :style="{ backgroundColor: item.row.color }"></span>
+                                        <span x-text="item.row[column]"></span>
+                                    </span>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+            </div>
+
+            <p class="talkgroup-sheet-empty" x-show="! loading && sheet.view.length === 0" x-text="filter ? @js(__('No talkgroups match the filter.')) : @js(__('sdrtrunk has no aliases yet.'))"></p>
+            <p class="talkgroup-sheet-empty" x-show="loading">{{ __('Reading sdrtrunk’s aliases…') }}</p>
+        </div>
+
+        <flux:text size="sm" x-show="writable">
+            {{ __('Type to replace a cell, Enter or double-click to edit it, Delete to clear. Copy and paste work with Excel and Google Sheets; pasting past the last row adds rows. Ctrl+D fills down, Ctrl+Z undoes, Ctrl+S saves.') }}
+        </flux:text>
+
+        <template x-for="(values, column) in choices" :key="column">
+            <datalist :id="'talkgroup-choices-' + column">
+                <template x-for="value in values" :key="value">
+                    <option :value="value"></option>
+                </template>
+            </datalist>
+        </template>
+    </div>
 </section>

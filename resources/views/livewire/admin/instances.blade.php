@@ -84,7 +84,7 @@
 
             <flux:input wire:model="name" :label="__('Name')" required />
             <flux:input wire:model="url" :label="__('Address')" :description="__('sdrtrunk’s web server on the private link to the radio machine.')" placeholder="http://10.0.0.5:8080" required />
-            <flux:input wire:model="token" type="password" autocomplete="off" :label="__('API token')" :description="$editingId ? __('Leave empty to keep the current token.') : __('Needs the permissions playlist.read, events.read and audio.listen.')" :required="! $editingId" />
+            <flux:input wire:model="token" type="password" autocomplete="off" :label="__('API token')" :description="$editingId ? __('Leave empty to keep the current token.') : __('Needs the permissions playlist.read, events.read and audio.listen, and playlist.write to edit talkgroups.')" :required="! $editingId" />
 
             @if ($testError)
                 <flux:callout variant="danger" icon="x-circle" :heading="__('The connection test failed')" :text="$testError" />
