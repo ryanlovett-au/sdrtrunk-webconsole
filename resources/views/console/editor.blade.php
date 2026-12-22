@@ -20,9 +20,10 @@
             <button type="button" class="console-button" x-show="editor.selectedOnLayout()" @click="editor.remove(editor.selected)">{{ __('Take off the layout') }}</button>
             <button type="button" class="console-button" @click="editor.selected = []">{{ __('Clear') }}</button>
         </div>
-        <p class="console-secondary" x-show="editor.selected.length === 0">{{ __('Drag groups by their title bar, and talkgroups between groups. Click talkgroups to move several at once.') }}</p>
+        <p class="console-secondary" x-show="editor.selected.length === 0">{{ __('Drag a group by its title bar to put it in another column or under another group. Drag talkgroups between groups, or click several to move them at once.') }}</p>
 
         <div class="console-editor-actions">
+            <button type="button" class="console-button" @click="addColumn()">{{ __('Add column') }}</button>
             <button type="button" class="console-button" x-show="editor.id !== null" @click="deleteLayout(@js(__('Delete this layout?')))" :disabled="saving">{{ __('Delete') }}</button>
             <button type="button" class="console-button" @click="cancelEditing(@js(__('Discard your changes?')))">{{ __('Cancel') }}</button>
             <button type="button" class="console-button" x-show="editor.id !== null" @click="saveLayout(true)" :disabled="saving || ! editor.isValid()">{{ __('Save as new') }}</button>
@@ -42,7 +43,7 @@
                         <button type="button" class="console-small-button" x-show="column.groups.length === 0" @click="editor.removeColumn(column.id)" aria-label="{{ __('Remove the empty column') }}" title="{{ __('Remove the empty column') }}">×</button>
                     </div>
 
-                    <div class="console-editor-groups" :data-drag-groups="column.id">
+                    <div class="console-editor-groups" :data-drag-groups="column.id" data-empty="{{ __('Drag a group here') }}">
                         <template x-for="group in column.groups" :key="group.id">
                             <section class="console-group" :data-group="group.id" :aria-label="group.name">
                                 <div class="console-group-header" data-drag-handle="group">
@@ -66,10 +67,6 @@
                     <button type="button" class="console-button" @click="addGroup(column)">{{ __('Add group') }}</button>
                 </div>
             </template>
-
-            <div class="console-editor-new" data-drag-groups="new" @click="addColumn()">
-                <button type="button">{{ __('New column') }}<small>{{ __('Drop a group here') }}</small></button>
-            </div>
         </div>
 
         <aside class="console-group console-unused" aria-label="{{ __('Not on the layout') }}">

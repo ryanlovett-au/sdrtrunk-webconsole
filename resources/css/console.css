@@ -755,40 +755,50 @@
     overflow-y: auto;
 }
 
-/* On a line of its own, so that it doesn't change how the columns wrap */
-.console-editor-new {
+/* An empty column says what it is for */
+.console-editor-groups:not(:has(> [data-group]))::before {
+    content: attr(data-empty);
     display: grid;
-    flex: 1 0 100%;
+    flex: 1;
+    place-items: center;
     min-height: 88px;
     border: 2px dashed var(--console-group-border);
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--console-text-secondary);
+    font-size: 13px;
 }
 
-.console-editor-new > button {
-    display: grid;
-    align-content: center;
-    gap: 4px;
-    font-weight: 600;
-    cursor: pointer;
+/* While a group is dragged, nothing on the page moves: a line shows where it will go */
+.console-editor[data-dragging='group'] {
+    cursor: grabbing;
+    user-select: none;
 }
 
-.console-editor-new small {
-    font-weight: 400;
+.console-drag-ghost {
+    position: fixed;
+    z-index: 60;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    padding: 8px 12px;
+    border-radius: 4px;
+    background: var(--console-group-header-bg);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+    color: var(--console-header-text, #fff);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
 }
 
-/* The group that is being dragged takes the place of the invitation */
-.console-editor-new:has([data-group]) > button {
-    display: none;
-}
-
-.console-editor[data-dragging='group'] .console-editor-new {
-    border-color: #d98a1c;
-    color: var(--console-text);
-}
-
-.console-editor[data-dragging='group'] .console-tiles {
-    max-height: 96px;
+.console-drop-line {
+    position: fixed;
+    z-index: 59;
+    height: 4px;
+    border-radius: 2px;
+    background: #d98a1c;
+    box-shadow: 0 0 0 2px rgb(217 138 28 / 0.3);
+    pointer-events: none;
 }
 
 .console-editor .console-group-header {
@@ -846,6 +856,8 @@
 
 .console-grip {
     flex: none;
+    /* On a touch screen the grip drags, and the rest of the title bar scrolls */
+    touch-action: none;
     padding: 6px 4px;
     font-size: 16px;
     line-height: 1;

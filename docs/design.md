@@ -304,9 +304,11 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 - **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status), talkgroup
   directory (search, sync now).
 - **Standard layout:** everyone starts with the same one: a card for every talkgroup, grouped by the alias
-  groups in sdrtrunk. The groups of an imported desktop console come first. Each operator can collapse groups, which then only show the cards with activity.
-- **Layout editor:** on the console page itself, while calls go on. It shows the columns as the console does. Groups are
-  dragged by their title bar into a column or onto a new one, talkgroups between groups, one or several at a time. For
+  groups in sdrtrunk. The groups of an imported desktop console come first. Each operator can collapse groups, which then list only their busy talkgroups, as the desktop console does.
+- **Layout editor:** on the console page itself, while calls go on. It shows the columns as the console does: they wrap the same
+  way, and a column never grows by a whole card, so its width in cards is what it shows. Groups are dragged by their
+  title bar into a column or under another group (**Add column** makes an empty one); nothing moves until the group is
+  let go, and a line shows where it will go. Talkgroups are dragged between groups, one or several at a time. For
   the keyboard, a group's handle takes the arrow keys, and selected talkgroups have a "Move to" list.
 - **Visual design:** the desktop console's direction C (dense group columns, channel strip, activity log) with the
   icon mute button and the L/B/R segmented control. Mockups: https://claude.ai/artifact/RbFMWcUYnqkm8DfLkdYwRV
