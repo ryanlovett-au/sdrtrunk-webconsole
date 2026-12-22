@@ -21,6 +21,7 @@ class ConsoleSettingsRequest extends FormRequest
             'cards' => ['array', 'max:'.self::MAX_CARDS],
             'mutedGroups' => ['list', 'max:500'],
             'mutedGroups.*' => ['string', 'max:255'],
+            'groupVolumes' => ['array', 'max:500'],
             'collapsed' => ['list', 'max:500'],
             'collapsed.*' => ['string', 'max:255'],
         ];
@@ -49,6 +50,30 @@ class ConsoleSettingsRequest extends FormRequest
             }
         }
 
-        return ['cards' => $cards] + $this->safe(['layout', 'mutedGroups', 'collapsed']) + $settings;
+        $changes = ['cards' => $cards] + $this->safe(['layout', 'mutedGroups', 'collapsed']);
+
+        if ($this->has('groupVolumes')) {
+            $changes['groupVolumes'] = $this->groupVolumes();
+        }
+
+        return $changes + $settings;
+    }
+
+    /**
+     * Of each group that isn't at full volume. Sent whole, like the muted groups.
+     *
+     * @return array<string, float>
+     */
+    private function groupVolumes(): array
+    {
+        $volumes = [];
+
+        foreach ($this->array('groupVolumes') as $id => $volume) {
+            if (is_numeric($volume) && $volume < 1 && strlen((string) $id) <= 255) {
+                $volumes[$id] = max(0.0, (float) $volume);
+            }
+        }
+
+        return $volumes;
     }
 }

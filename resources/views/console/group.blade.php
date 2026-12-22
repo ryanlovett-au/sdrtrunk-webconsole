@@ -1,13 +1,28 @@
-<section class="console-group" :aria-label="group.name">
+<section class="console-group" :aria-label="group.name" @keydown.escape="volumeOpen = null">
     <div class="console-group-header">
     <button type="button" class="console-group-toggle" @click="toggleGroup(group)" :aria-expanded="! isCollapsed(group)">
         <svg class="console-chevron" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5 7 9.5 11.5 5" /></svg>
         <span class="console-group-name" x-text="group.name"></span>
         <span class="console-group-active" x-show="board.activeCount(group) > 0" x-text="board.activeCount(group) + ' ' + @js(__('active'))"></span>
     </button>
-    <button type="button" class="console-group-mute" @click="toggleGroupMute(group)" :aria-pressed="isGroupMuted(group)" :aria-label="@js(__('Mute')) + ' ' + group.name" :title="isGroupMuted(group) ? @js(__('Unmute group')) : @js(__('Mute group'))">
+    <div class="console-pan" role="group" x-show="group.cards.length > 0" :aria-label="@js(__('Speaker for all of')) + ' ' + group.name">
+        <button type="button" @click="setGroupPan(group, 'left')" :aria-pressed="groupPan(group) === 'left'" title="{{ __('Whole group on the left speaker') }}" aria-label="{{ __('Left') }}">L</button>
+        <button type="button" @click="setGroupPan(group, 'both')" :aria-pressed="groupPan(group) === 'both'" title="{{ __('Whole group on both speakers') }}" aria-label="{{ __('Both') }}">B</button>
+        <button type="button" @click="setGroupPan(group, 'right')" :aria-pressed="groupPan(group) === 'right'" title="{{ __('Whole group on the right speaker') }}" aria-label="{{ __('Right') }}">R</button>
+    </div>
+    <button type="button" class="console-group-mute" x-ref="speaker" @click="volumeOpen = volumeOpen === group.id ? null : group.id" :aria-expanded="volumeOpen === group.id" :data-muted="isGroupMuted(group)" :data-turned-down="! isGroupMuted(group) && groupVolume(group) < 1" :aria-label="@js(__('Volume of')) + ' ' + group.name" :title="isGroupMuted(group) ? @js(__('Group muted')) : @js(__('Group volume')) + ' ' + Math.round(groupVolume(group) * 100) + '%'">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path x-show="! isGroupMuted(group)" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /><path x-show="isGroupMuted(group)" d="m16 9.5 5 5m0-5-5 5" /></svg>
+        <span class="console-group-level console-mono" x-text="Math.round(groupVolume(group) * 100)"></span>
     </button>
+    </div>
+
+    {{-- The group's speaker button opens its mute and volume, which turns all of its cards down --}}
+    <div class="console-group-volume" x-show="volumeOpen === group.id" @click.outside="if (volumeOpen === group.id && ! $refs.speaker.contains($event.target)) volumeOpen = null">
+        <button type="button" class="console-group-volume-mute" @click="toggleGroupMute(group)" :aria-pressed="isGroupMuted(group)">
+            <span x-text="isGroupMuted(group) ? @js(__('Unmute group')) : @js(__('Mute group'))"></span>
+        </button>
+        <input type="range" class="console-card-volume console-group-slider" min="0" max="1" step="0.05" :value="groupVolume(group)" :style="`--value: ${groupVolume(group) * 100}%`" @input="setGroupVolume(group, $event.target.valueAsNumber)" :aria-label="@js(__('Volume of')) + ' ' + group.name" :disabled="isGroupMuted(group)">
+        <span class="console-group-percent console-mono" x-text="Math.round(groupVolume(group) * 100) + '%'"></span>
     </div>
 
     <div class="console-cards" x-show="! isCollapsed(group) && group.cards.length > 0">

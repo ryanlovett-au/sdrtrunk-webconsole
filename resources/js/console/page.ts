@@ -5,7 +5,7 @@ import { ink, type Look, paint } from './colors';
 import { Connection, relayAddress } from './connection';
 import { type DraftColumn, LayoutEditor } from './editor';
 import type { MixerLevels } from './mixer.worklet';
-import { type CardSettings, DEFAULT_SETTINGS, gainsOf, isDefault, meterOf, type Pan, remember, remembered, SILENT } from './settings';
+import { type CardSettings, DEFAULT_SETTINGS, gainsOf, isDefault, meterOf, type Pan, remember, remembered, scaled, SILENT } from './settings';
 import type { Call, Channel, ConsoleConfig, ConsoleSettings, Instance, Layout, RelayMessage, SettingsChanges, Talkgroup } from './types';
 
 const LABELS: Record<Look, string> = {
@@ -92,6 +92,9 @@ export function radioConsole(config: ConsoleConfig) {
         volume: remembered('console.volume', 1),
         settings: { ...kept.cards } as Record<string, CardSettings>,
         mutedGroups: kept.mutedGroups ?? [],
+        groupVolumes: { ...kept.groupVolumes } as Record<string, number>,
+        /** The group whose volume is open. Kept here, because its group is drawn again when the layout reloads. */
+        volumeOpen: null as string | null,
         $root: undefined as unknown as HTMLElement,
         $nextTick: undefined as unknown as (callback: () => void) => void,
 
@@ -286,6 +289,26 @@ export function radioConsole(config: ConsoleConfig) {
             this.change(card, { pan });
         },
 
+        /** The speaker all of its cards use, or null when they differ. */
+        groupPan(group: Group): Pan | null {
+            const pans = new Set(group.cards.map((card) => this.settingsOf(card).pan));
+
+            return pans.size === 1 ? [...pans][0] : null;
+        },
+
+        setGroupPan(group: Group, pan: Pan) {
+            const cards: Record<string, CardSettings | null> = {};
+
+            for (const card of group.cards) {
+                const settings = { ...this.settingsOf(card), pan };
+                this.settings[card.talkgroup.id] = settings;
+                cards[card.talkgroup.id] = isDefault(settings) ? null : settings;
+            }
+
+            this.saveSettings({ cards });
+            this.updateGains();
+        },
+
         isGroupMuted(group: Group): boolean {
             return this.mutedGroups.includes(group.id);
         },
@@ -295,6 +318,23 @@ export function radioConsole(config: ConsoleConfig) {
             this.saveSettings({ mutedGroups: this.mutedGroups });
             this.updateGains();
             this.subscribe();
+        },
+
+        /** From 0 to 1; the volume of each of its cards is turned down by it. */
+        groupVolume(group: Group): number {
+            return this.groupVolumes[group.id] ?? 1;
+        },
+
+        setGroupVolume(group: Group, volume: number) {
+            const volumes = { ...this.groupVolumes, [group.id]: volume };
+
+            if (volume >= 1) {
+                delete volumes[group.id];
+            }
+
+            this.groupVolumes = volumes;
+            this.saveSettings({ groupVolumes: this.groupVolumes });
+            this.updateGains();
         },
 
         /** By itself or by its group. */
@@ -314,7 +354,8 @@ export function radioConsole(config: ConsoleConfig) {
 
             // A call to patched talkgroups plays once, as the first card that isn't muted says
             const card = this.board.cardsOf(call).find((candidate) => !this.isMuted(candidate));
-            audio.setGains(call.id, card ? gainsOf(this.settingsOf(card)) : SILENT);
+            const group = card && this.board.groupOf(card);
+            audio.setGains(call.id, card ? scaled(gainsOf(this.settingsOf(card)), group ? this.groupVolume(group) : 1) : SILENT);
         },
 
         updateGains() {
@@ -356,6 +397,7 @@ export function radioConsole(config: ConsoleConfig) {
             if (this.layout.settings && settingsTimer === undefined) {
                 this.settings = { ...this.layout.settings.cards };
                 this.mutedGroups = this.layout.settings.mutedGroups ?? [];
+                this.groupVolumes = { ...this.layout.settings.groupVolumes };
                 this.collapsed = this.layout.settings.collapsed ?? [];
             }
 

@@ -81,6 +81,8 @@ export interface ConsoleSettings {
     layout: string | null;
     cards: Record<string, CardSettings>;
     mutedGroups: string[];
+    /** Of each group that isn't at full volume, from 0 to 1 */
+    groupVolumes: Record<string, number>;
     collapsed: string[];
 }
 

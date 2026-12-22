@@ -139,7 +139,10 @@ Instance (one sdrtrunk to connect to)
   the standard one: every talkgroup, in groups that fit themselves to the screen. A talkgroup that sdrtrunk no longer
   has keeps its place in the layout, but isn't shown.
 - **How an operator set the cards is kept apart from the layouts** (`users.console_settings`: volume, side and mute of
-  each card, muted and collapsed groups, the layout in use), so it is the same in every layout and browser. The page
+  each card, muted and collapsed groups, the layout in use), so it is the same in every layout and browser. A group's
+  L/B/R buttons set the side of all of its cards at once, and show which side when they all agree. Its speaker button
+  opens its mute and its volume (`groupVolumes`), which turns each of its cards down by that much, so at 100% nothing
+  changes and a card is never louder than its group. The page
   sends only what changed, so that two browsers don't undo each other's, and reads it again when the operator comes
   back to the page. The sound button, overall volume and the activity log stay with the browser.
 - **Desktop console layouts can be imported.** Each card in a `.console.json` file carries a signature (alias list,

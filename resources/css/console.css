@@ -290,10 +290,89 @@
     cursor: pointer;
 }
 
-.console-group-mute[aria-pressed='true'] {
+.console-group-mute[data-muted='true'] {
     border-color: #ffb4ab;
     background: var(--console-mute-bg);
     color: var(--console-mute-icon);
+}
+
+/* How far the group is turned down, when it is */
+.console-group-mute[data-turned-down='true'] {
+    display: flex;
+    gap: 2px;
+    width: auto;
+    padding: 0 6px;
+}
+
+.console-group-level {
+    font-size: 11px;
+}
+
+.console-group-mute:not([data-turned-down='true']) .console-group-level {
+    display: none;
+}
+
+.console-group-mute[aria-expanded='true'] {
+    border-color: var(--console-group-header-text);
+}
+
+.console-group-volume {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--console-group-border);
+    background: var(--console-strip-bg);
+}
+
+.console-group-volume-mute {
+    flex: none;
+    padding: 5px 10px;
+    border: 1px solid var(--console-control-border);
+    border-radius: 6px;
+    background: var(--console-control-bg);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.console-group-volume-mute[aria-pressed='true'] {
+    border-color: var(--console-mute-bg);
+    background: var(--console-mute-bg);
+    color: var(--console-mute-icon);
+}
+
+.console-group-slider {
+    --card-text: var(--console-text);
+    --card-fill: var(--console-strip-bg);
+}
+
+.console-group-slider:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.console-group-percent {
+    width: 4ch;
+    color: var(--console-text-secondary);
+    font-size: 12px;
+    text-align: right;
+}
+
+/* The group's speaker selector sits on the dark header, like its mute button */
+.console-group-header .console-pan {
+    border-color: #5c7899;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+}
+
+.console-group-header .console-pan button {
+    height: 34px;
+}
+
+.console-group-header .console-pan button[aria-pressed='true'] {
+    background: var(--console-group-header-text);
+    color: var(--console-group-header-bg);
 }
 
 .console-group-name {

@@ -139,6 +139,18 @@ class ConsoleLayoutTest extends TestCase
         ], $this->getJson(route('console.layout'))->json('settings'));
     }
 
+    public function test_group_volumes_are_kept_and_cleaned_up(): void
+    {
+        $this->saveSettings(['groupVolumes' => ['a' => 0.4, 'b' => 1, 'c' => -2, 'd' => 'loud']]);
+        $this->assertEquals(['a' => 0.4, 'c' => 0.0], $this->user->refresh()->console_settings['groupVolumes']);
+
+        $this->saveSettings(['mutedGroups' => ['a']]);
+        $this->assertEquals(['a' => 0.4, 'c' => 0.0], $this->user->refresh()->console_settings['groupVolumes']);
+
+        $this->saveSettings(['groupVolumes' => []]);
+        $this->assertSame([], $this->user->refresh()->console_settings['groupVolumes']);
+    }
+
     public function test_two_browsers_do_not_undo_each_others_settings(): void
     {
         $loud = ['volume' => 1, 'pan' => 'left', 'muted' => false];
