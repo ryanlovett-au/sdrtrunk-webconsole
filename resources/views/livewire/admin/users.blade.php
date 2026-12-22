@@ -68,7 +68,7 @@
         </flux:table.rows>
     </flux:table>
 
-    <flux:modal name="invite-user" class="md:w-96">
+    <flux:modal name="invite-user" class="md:w-96" :dismissible="false" :escapable="false">
         <form wire:submit="invite" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Invite user') }}</flux:heading>

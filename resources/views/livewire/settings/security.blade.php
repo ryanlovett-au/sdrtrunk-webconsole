@@ -82,6 +82,8 @@
             <flux:modal
                 name="two-factor-setup-modal"
                 class="max-w-md md:min-w-md"
+                :dismissible="false"
+                :escapable="false"
                 @close="closeModal"
                 wire:model="showModal"
             >
@@ -297,6 +299,8 @@
     <flux:modal
         name="delete-passkey-modal"
         class="max-w-md md:min-w-md"
+        :dismissible="false"
+        :escapable="false"
         @close="closeDeleteModal"
         wire:model="showDeleteModal"
     >

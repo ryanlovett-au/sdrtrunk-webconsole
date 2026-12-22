@@ -75,7 +75,7 @@
         </flux:table>
     @endif
 
-    <flux:modal name="instance" class="md:w-lg">
+    <flux:modal name="instance" class="md:w-lg" :dismissible="false" :escapable="false">
         <form wire:submit="save" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ $editingId ? __('Edit sdrtrunk') : __('Add sdrtrunk') }}</flux:heading>
