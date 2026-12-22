@@ -13,6 +13,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Only the host of APP_URL. The host of a request ends up in links, also in those that are emailed.
+        $middleware->trustHosts(subdomains: false);
+
         $middleware->web(append: [
             EnsureUserCanSignIn::class,
         ]);

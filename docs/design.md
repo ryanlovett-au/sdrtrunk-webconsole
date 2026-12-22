@@ -125,6 +125,7 @@ Instance (one sdrtrunk to connect to)
 | Table | Key columns |
 |---|---|
 | `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
+| `invitation_tokens` | like Laravel's `password_reset_tokens`, but apart from it: accepting an invitation signs in at once, so a password reset token must not work there, nor an invitation for an account that is in use |
 | `instances` | `id` (uuid7), `name`, `radio_system` (the same for the sdrtrunks that listen to sites of one radio system), `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
 | `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: the alias's talkgroups and ranges as sdrtrunk sends them), `numbers` (the same as text), `removed_at`, `normally_encrypted`, `encrypted_streak`, `clear_streak`, `encryption_observed_at` (what the relay learned for the clear audio alert) |
 | `console_layouts` | `id`, `user_id`, `name`, `columns` (JSON: width of each column, in cards), `groups` (JSON: id, name, column, talkgroup ids) |

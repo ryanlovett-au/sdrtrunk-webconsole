@@ -11,7 +11,6 @@ use Ratchet\RFC6455\Handshake\ServerNegotiator;
 use Ratchet\RFC6455\Messaging\CloseFrameChecker;
 use Ratchet\RFC6455\Messaging\Frame;
 use Ratchet\RFC6455\Messaging\FrameInterface;
-use Ratchet\RFC6455\Messaging\MessageBuffer;
 use Ratchet\RFC6455\Messaging\MessageInterface;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\TimerInterface;
@@ -24,6 +23,9 @@ use function React\Promise\resolve;
 
 /**
  * Accepts operators' browsers. The protocol is described in docs/protocol.md.
+ *
+ * Anybody can connect, and only the ticket tells who is an operator. So until that has been redeemed, a connection gets
+ * little time, may send very little, and only so many can wait at once.
  */
 class ConsoleServer
 {
@@ -40,13 +42,26 @@ class ConsoleServer
 
     private const int MAX_MESSAGE_BYTES = 512 * 1024;
 
+    /** Before signing in, for which the page sends one message of about 100 bytes */
+    private const int MAX_BYTES_BEFORE_SIGN_IN = 8 * 1024;
+
     private const int MAX_TALKGROUPS = 5000;
+
+    /** The event loop ends when it has 1,024 connections, which includes those to sdrtrunk and Redis */
+    private const int MAX_CONNECTIONS = 800;
+
+    private const int MAX_WAITING = 200;
+
+    private const int MAX_WAITING_PER_ADDRESS = 20;
 
     private const int HANDSHAKES_PER_MINUTE = 60;
 
     private const float HANDSHAKE_TIMEOUT = 10;
 
     private const float AUTH_TIMEOUT = 5;
+
+    /** How long a connection that is refused gets to take the reason */
+    private const float CLOSE_TIMEOUT = 2;
 
     private const float PING_INTERVAL = 30;
 
@@ -63,6 +78,11 @@ class ConsoleServer
 
     /** @var array<string, int> recent handshakes by address */
     private array $handshakes = [];
+
+    private int $connections = 0;
+
+    /** @var array<int, string> addresses of the connections that haven't signed in, by object id */
+    private array $waiting = [];
 
     /** @var array<int, float> when each client was last heard, by object id */
     private array $lastHeard = [];
@@ -121,6 +141,20 @@ class ConsoleServer
 
     private function accept(ConnectionInterface $connection): void
     {
+        if ($this->connections >= self::MAX_CONNECTIONS || count($this->waiting) >= self::MAX_WAITING) {
+            $connection->close();
+
+            return;
+        }
+
+        $id = spl_object_id($connection);
+        $this->connections++;
+        $this->waiting[$id] = '';
+        $connection->on('close', function () use ($id): void {
+            $this->connections--;
+            unset($this->waiting[$id]);
+        });
+
         $buffer = '';
         $timeout = $this->loop->addTimer(self::HANDSHAKE_TIMEOUT, fn () => $connection->close());
         $connection->on('close', fn () => $this->loop->cancelTimer($timeout));
@@ -150,8 +184,9 @@ class ConsoleServer
 
         $address = $this->remoteAddress($connection, $request);
         $this->handshakes[$address] = ($this->handshakes[$address] ?? 0) + 1;
+        $this->waiting[spl_object_id($connection)] = $address;
 
-        if ($this->handshakes[$address] > self::HANDSHAKES_PER_MINUTE) {
+        if ($this->handshakes[$address] > self::HANDSHAKES_PER_MINUTE || count(array_keys($this->waiting, $address, true)) > self::MAX_WAITING_PER_ADDRESS) {
             $this->refuse($connection, 429, 'Too Many Requests');
         } elseif ($request->getUri()->getPath() !== self::PATH) {
             $this->refuse($connection, 404, 'Not Found');
@@ -165,7 +200,7 @@ class ConsoleServer
             if ($response->getStatusCode() === 101) {
                 $this->open($connection);
             } else {
-                $connection->end();
+                $this->end($connection);
             }
         }
     }
@@ -204,6 +239,7 @@ class ConsoleServer
                         return;
                     }
 
+                    unset($this->waiting[spl_object_id($connection)]);
                     $client = new ConsoleClient($userId, $connection);
                     $this->lastHeard[spl_object_id($client)] = $this->now();
                     $this->switchboard->addClient($client);
@@ -215,12 +251,12 @@ class ConsoleServer
             }
         };
 
-        $buffer = new MessageBuffer(
+        $buffer = new LimitedMessageBuffer(
             new CloseFrameChecker,
             $receive,
             function (FrameInterface $frame) use ($connection): void {
                 match ($frame->getOpcode()) {
-                    Frame::OP_CLOSE => $connection->end($frame->getContents()),
+                    Frame::OP_CLOSE => $this->end($connection, $frame->getContents()),
                     Frame::OP_PING => $connection->write((new Frame($frame->getPayload(), true, Frame::OP_PONG))->getContents()),
                     default => null,
                 };
@@ -230,13 +266,23 @@ class ConsoleServer
             sender: $connection->write(...),
         );
 
-        $connection->on('data', function (string $data) use ($buffer, &$client): void {
+        $received = 0;
+
+        $connection->on('data', function (string $data) use ($buffer, $connection, &$received, &$client): void {
             if ($client !== null) {
                 // Any data counts, including the answer to a ping
                 $this->lastHeard[spl_object_id($client)] = $this->now();
+            } elseif (($received += strlen($data)) > self::MAX_BYTES_BEFORE_SIGN_IN) {
+                $connection->close();
+
+                return;
             }
 
-            $buffer->onData($data);
+            try {
+                $buffer->onData($data);
+            } catch (TooManyFramesException) {
+                $connection->close();
+            }
         });
 
         $connection->on('close', function () use ($timeout, &$client): void {
@@ -309,7 +355,17 @@ class ConsoleServer
      */
     private function reject(ConnectionInterface $connection): void
     {
-        $connection->end((new Frame(pack('n', self::CLOSE_UNAUTHORIZED).'Unauthorized', true, Frame::OP_CLOSE))->getContents());
+        $this->end($connection, (new Frame(pack('n', self::CLOSE_UNAUTHORIZED).'Unauthorized', true, Frame::OP_CLOSE))->getContents());
+    }
+
+    /**
+     * Closes a connection once it took the last data, or without that when it doesn't take it.
+     */
+    private function end(ConnectionInterface $connection, ?string $data = null): void
+    {
+        $timeout = $this->loop->addTimer(self::CLOSE_TIMEOUT, fn () => $connection->close());
+        $connection->on('close', fn () => $this->loop->cancelTimer($timeout));
+        $connection->end($data);
     }
 
     /**
@@ -318,16 +374,24 @@ class ConsoleServer
     private function refuse(ConnectionInterface $connection, int $status, string $reason): void
     {
         $connection->removeAllListeners('data');
-        $connection->end("HTTP/1.1 {$status} {$reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        $this->end($connection, "HTTP/1.1 {$status} {$reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
 
     /**
      * nginx sets X-Real-IP itself, so a browser can't choose it. The relay only listens on this machine.
+     *
+     * One subscriber usually has a whole /64 of IPv6 addresses, which count as one.
      */
     private function remoteAddress(ConnectionInterface $connection, RequestInterface $request): string
     {
-        return $request->getHeaderLine('X-Real-IP')
+        $address = $request->getHeaderLine('X-Real-IP')
             ?: (string) parse_url((string) $connection->getRemoteAddress(), PHP_URL_HOST);
+
+        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false || str_starts_with($address, '::ffff:')) {
+            return $address;
+        }
+
+        return bin2hex(substr((string) inet_pton($address), 0, 8));
     }
 
     private function now(): float

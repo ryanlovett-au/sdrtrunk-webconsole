@@ -50,6 +50,15 @@ class AcceptInvitation extends Component
         /** @var PasswordBroker $broker */
         $broker = Password::broker('invitations');
 
+        $invited = $broker->getUser(['email' => $this->email]);
+
+        // This signs in without the second factor, so it is only for an account that was never used
+        if (! $invited instanceof User || ! $invited->isPending() || $invited->hasEnabledTwoFactorAuthentication()) {
+            $this->refuse();
+
+            return;
+        }
+
         $accepted = null;
 
         $status = $broker->reset([
@@ -69,7 +78,7 @@ class AcceptInvitation extends Component
         });
 
         if ($status !== PasswordBroker::PASSWORD_RESET || ! $accepted instanceof User) {
-            $this->addError('email', __('This invitation link is invalid or has expired. Ask an administrator to send a new one.'));
+            $this->refuse();
 
             return;
         }
@@ -84,5 +93,13 @@ class AcceptInvitation extends Component
         session()->regenerate();
 
         $this->redirect(route('dashboard', absolute: false), navigate: true);
+    }
+
+    /**
+     * The same for every reason, so that it doesn't tell which accounts there are.
+     */
+    private function refuse(): void
+    {
+        $this->addError('email', __('This invitation link is invalid or has expired. Ask an administrator to send a new one.'));
     }
 }

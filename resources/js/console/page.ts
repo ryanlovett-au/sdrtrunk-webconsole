@@ -237,6 +237,11 @@ export function radioConsole(config: ConsoleConfig) {
         },
 
         subscribe() {
+            // The relay takes nothing but the ticket until it says that it is ready, and this is called again then
+            if (!this.connected) {
+                return;
+            }
+
             connection.send({
                 type: 'subscribe',
                 calls: this.allCalls ? 'all' : 'cards',

@@ -32,7 +32,8 @@ Start from `.env.example` and set at least:
 | `MAIL_FROM_ADDRESS` | an address on a domain verified in Resend, e.g. `noreply@<your domain>` |
 
 `APP_URL` must be the exact public `https://` address: passkeys are bound to its host name, links in invitation and
-password-reset emails are built from it, and the relay only accepts consoles from it.
+password-reset emails are built from it, and the relay only accepts consoles from it. The app refuses requests that name
+any other host.
 
 In production the app requires strong passwords (12+ characters, mixed case, numbers, symbols, not found in known
 breaches). See `AppServiceProvider::configureDefaults()`.

@@ -95,4 +95,55 @@ class AcceptInvitationTest extends TestCase
 
         $this->assertGuest();
     }
+
+    public function test_a_password_reset_token_is_no_invitation(): void
+    {
+        foreach ([User::factory()->create(), User::factory()->pending()->create()] as $user) {
+            $this->assertRefused($user, app('auth.password')->broker('users')->createToken($user));
+        }
+    }
+
+    public function test_an_account_that_is_in_use_can_not_be_invited(): void
+    {
+        $user = User::factory()->create();
+
+        $this->assertRefused($user, $this->invitationToken($user));
+    }
+
+    private function assertRefused(User $user, string $token): void
+    {
+        $password = $user->password;
+
+        Livewire::withQueryParams(['email' => $user->email])
+            ->test(AcceptInvitation::class, ['token' => $token])
+            ->set('password', 'new-password')
+            ->set('password_confirmation', 'new-password')
+            ->call('accept')
+            ->assertHasErrors('email');
+
+        $this->assertSame($password, $user->refresh()->password);
+        $this->assertGuest();
+    }
+
+    public function test_an_invitation_that_was_sent_before_it_had_a_table_of_its_own_still_works(): void
+    {
+        $migration = require database_path('migrations/2026_12_24_000003_create_invitation_tokens_table.php');
+        $migration->down();
+        $pending = User::factory()->pending()->create();
+        $active = User::factory()->create();
+        $token = app('auth.password')->broker('users')->createToken($pending);
+        app('auth.password')->broker('users')->createToken($active);
+        $migration->up();
+
+        $this->assertDatabaseHas('password_reset_tokens', ['email' => $active->email]);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $pending->email]);
+        $this->assertDatabaseCount('invitation_tokens', 1);
+
+        Livewire::withQueryParams(['email' => $pending->email])
+            ->test(AcceptInvitation::class, ['token' => $token])
+            ->set('password', 'new-password')
+            ->set('password_confirmation', 'new-password')
+            ->call('accept')
+            ->assertHasNoErrors();
+    }
 }

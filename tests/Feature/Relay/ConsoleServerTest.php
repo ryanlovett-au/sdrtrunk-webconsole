@@ -9,10 +9,13 @@ use Closure;
 use DomainException;
 use Ratchet\Client\Connector;
 use Ratchet\Client\WebSocket;
+use Ratchet\RFC6455\Messaging\Frame;
 use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\StreamSelectLoop;
 use React\Promise\PromiseInterface;
+use React\Socket\ConnectionInterface;
+use React\Socket\Connector as SocketConnector;
 use Tests\TestCase;
 use Throwable;
 
@@ -154,6 +157,90 @@ class ConsoleServerTest extends TestCase
         $this->runUntil(fn (): bool => $this->closeCode !== null);
         $this->assertSame(ConsoleServer::CLOSE_DISABLED, $this->closeCode);
         $this->assertSame([], $this->switchboard->clients());
+    }
+
+    public function test_a_connection_that_sends_too_much_before_it_signs_in_is_dropped(): void
+    {
+        $this->assertDropped($this->frame(str_repeat('x', 9000), Frame::OP_TEXT));
+    }
+
+    public function test_a_message_in_very_many_pieces_is_dropped(): void
+    {
+        $this->assertDropped($this->frame('', Frame::OP_TEXT, false).str_repeat($this->frame('', Frame::OP_CONTINUE, false), 150));
+    }
+
+    public function test_an_operator_who_sends_very_many_frames_is_dropped(): void
+    {
+        $ticket = $this->frame('{"type":"auth","ticket":"good"}', Frame::OP_TEXT);
+
+        $this->assertDropped($ticket.str_repeat($this->frame('{"type":"ping"}', Frame::OP_TEXT), 310));
+        $this->assertSame([], $this->switchboard->clients());
+    }
+
+    public function test_a_message_in_a_few_pieces_is_fine(): void
+    {
+        $this->rawConnect($this->frame('{"type":"auth",', Frame::OP_TEXT, false).$this->frame('"ticket":"good"}', Frame::OP_CONTINUE));
+        $this->runUntil(fn (): bool => $this->switchboard->clients() !== []);
+
+        $this->assertSame(7, $this->switchboard->clients()[0]->userId);
+    }
+
+    public function test_only_so_many_connections_of_one_address_can_wait_to_sign_in(): void
+    {
+        $answers = array_map(fn (): object => $this->rawConnect(address: '2001:db8:1:2::'.dechex(random_int(1, 65535))), range(1, 21));
+        $other = $this->rawConnect(address: '2001:db8:1:3::1');
+        $this->runUntil(fn (): bool => ! in_array('', array_column([...$answers, $other], 'received'), true));
+
+        $refused = array_filter($answers, fn (object $answer): bool => str_contains($answer->received, '429 Too Many Requests'));
+        $this->assertCount(1, $refused);
+        $this->assertStringContainsString('101 Switching Protocols', $other->received);
+    }
+
+    private function assertDropped(string $data): void
+    {
+        $connection = $this->rawConnect($data);
+        $this->runUntil(fn (): bool => $connection->closed);
+
+        $this->assertStringContainsString('101 Switching Protocols', $connection->received);
+    }
+
+    /**
+     * Connects without a WebSocket client, to send what no browser would.
+     *
+     * @return object{received: string, closed: bool}
+     */
+    private function rawConnect(string $data = '', string $address = '192.0.2.1'): object
+    {
+        $state = new class
+        {
+            public string $received = '';
+
+            public bool $closed = false;
+        };
+
+        (new SocketConnector([], $this->loop))->connect((string) preg_replace('#^ws://|/console$#', '', $this->server->url()))->then(
+            function (ConnectionInterface $connection) use ($state, $data, $address): void {
+                $connection->on('data', function (string $received) use ($state, $connection, &$data): void {
+                    $state->received .= $received;
+                    $connection->write($data);
+                    $data = '';
+                });
+                $connection->on('close', function () use ($state): void {
+                    $state->closed = true;
+                });
+                $connection->write(implode("\r\n", [
+                    'GET /console HTTP/1.1', 'Host: console.test', 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13',
+                    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Origin: '.self::ORIGIN, 'X-Real-IP: '.$address, '', '',
+                ]));
+            },
+        );
+
+        return $state;
+    }
+
+    private function frame(string $payload, int $opcode, bool $final = true): string
+    {
+        return (new Frame($payload, $final, $opcode))->maskPayload()->getContents();
     }
 
     /**

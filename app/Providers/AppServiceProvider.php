@@ -7,6 +7,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -47,6 +48,12 @@ class AppServiceProvider extends ServiceProvider
         DB::prohibitDestructiveCommands(
             app()->isProduction(),
         );
+
+        if (app()->isProduction()) {
+            // Links, also those that are emailed, are made from APP_URL and never from what a request says the host is
+            URL::forceRootUrl((string) config('app.url'));
+            URL::forceScheme((string) parse_url((string) config('app.url'), PHP_URL_SCHEME));
+        }
 
         Password::defaults(fn (): ?Password => app()->isProduction()
             ? Password::min(12)

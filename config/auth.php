@@ -100,9 +100,10 @@ return [
             'throttle' => 60,
         ],
 
+        // A table of its own, so that a password reset token isn't an invitation
         'invitations' => [
             'provider' => 'users',
-            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
+            'table' => 'invitation_tokens',
             'expire' => 10080,
             'throttle' => 0,
         ],

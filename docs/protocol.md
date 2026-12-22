@@ -16,10 +16,14 @@ connection to sdrtrunk, uses sdrtrunk's own API and is described in [design.md Â
    `RELAY_PUBLIC_URL` points straight at the relay.
 3. The relay refuses the request before it becomes a WebSocket when the `Origin` isn't the app (403), the path is
    another one (404), or the address made more than 60 attempts in a minute (429).
-4. The first message has to be `auth`, within 5 seconds. The relay answers with `ready`.
+4. The first message has to be `auth`, within 5 seconds. The relay answers with `ready`. Until then the page sends
+   nothing else: the relay drops a connection that sends more than 8 KB before it has signed in.
 5. The page sends `subscribe`. The relay answers with `calls`, and from then on sends each change.
 
 After losing the connection the page starts again with a new ticket, waiting 1 second at first and up to 30.
+
+The relay also drops a connection that sends more than 300 WebSocket frames in 10 seconds, or one message in more than
+100 frames. It takes 800 connections, of which 200 may be waiting to sign in, and 20 of one address (or IPv6 /64).
 
 Messages are JSON text with a `type`, except for audio, which is binary. Both sides ignore types they don't know.
 
