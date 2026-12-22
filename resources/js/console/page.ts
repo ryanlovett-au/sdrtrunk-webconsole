@@ -682,6 +682,25 @@ export function radioConsole(config: ConsoleConfig) {
 
         logTime: (call: Call): string => new Date(call.started_at).toLocaleTimeString([], { hour12: false }),
 
+        /** With more than one sdrtrunk, those that heard the call, else the site that sdrtrunk names */
+        logSite(call: Call): string {
+            if (this.instances.length < 2) {
+                return call.site ?? '';
+            }
+
+            return (call.instance_ids ?? [call.instance_id])
+                .map((id) => this.instances.find((instance) => instance.id === id)?.name)
+                .filter((name) => name !== undefined)
+                .join(', ');
+        },
+
+        /** The name, and the radio system when the layout has talkgroups of more than one */
+        talkgroupTitle(talkgroup: Talkgroup): string {
+            const systems = new Set(this.board.groups.flatMap((group) => group.cards.map((card) => card.talkgroup.system)));
+
+            return systems.size > 1 && talkgroup.system ? `${talkgroup.name} – ${talkgroup.system}` : talkgroup.name;
+        },
+
         logStatus(call: Call): string {
             if (call.encrypted) {
                 return 'ENCRYPTED';

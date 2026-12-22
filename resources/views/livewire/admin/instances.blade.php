@@ -30,7 +30,12 @@
             <flux:table.rows>
                 @foreach ($this->instances as $instance)
                     <flux:table.row :key="$instance->id">
-                        <flux:table.cell variant="strong">{{ $instance->name }}</flux:table.cell>
+                        <flux:table.cell variant="strong">
+                            {{ $instance->name }}
+                            @if ($instance->radio_system)
+                                <flux:text size="sm">{{ $instance->radio_system }}</flux:text>
+                            @endif
+                        </flux:table.cell>
                         <flux:table.cell>{{ $instance->url }}</flux:table.cell>
                         <flux:table.cell class="whitespace-normal">
                             @if (! $instance->enabled)
@@ -82,7 +87,13 @@
                 <flux:text class="mt-2">{{ __('The connection is tested before it is saved.') }}</flux:text>
             </div>
 
-            <flux:input wire:model="name" :label="__('Name')" required />
+            <flux:input wire:model="name" :label="__('Name')" :description="__('Usually the site it listens to.')" required />
+            <flux:input wire:model="radioSystem" list="radio-systems" :label="__('Radio system')" :description="__('Enter the same name on every sdrtrunk that listens to a site of this radio system. They then share talkgroups, and a call that more than one of them hears plays once. Leave it empty when no other sdrtrunk listens to this radio system.')" />
+            <datalist id="radio-systems">
+                @foreach ($this->radioSystems as $option)
+                    <option value="{{ $option }}"></option>
+                @endforeach
+            </datalist>
             <flux:input wire:model="url" :label="__('Address')" :description="__('sdrtrunk’s web server on the private link to the radio machine.')" placeholder="http://10.0.0.5:8080" required />
             <flux:input wire:model="token" type="password" autocomplete="off" :label="__('API token')" :description="$editingId ? __('Leave empty to keep the current token.') : __('Needs the permissions playlist.read, events.read and audio.listen, and playlist.write to edit talkgroups.')" :required="! $editingId" />
 

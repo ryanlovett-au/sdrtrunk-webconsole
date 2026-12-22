@@ -52,7 +52,8 @@ Messages are JSON text with a `type`, except for audio, which is binary. Both si
 {
     "id": 42,
     "instance_id": "01a2…",
-    "talkgroup_ids": ["01a2…"],
+    "instance_ids": ["01a2…", "01b7…"],
+    "talkgroup_ids": ["01a2…", "01c3…"],
     "active": true,
     "started_at": 1797849194547,
     "duration_ms": 5696,
@@ -70,6 +71,11 @@ Messages are JSON text with a `type`, except for audio, which is binary. Both si
 
 `id` is unique while the relay runs. `talkgroup_ids` has several entries when talkgroups are patched together, and none
 when the talkgroup isn't in the directory. `started_at` is in milliseconds, on the clock of the machine with sdrtrunk.
+
+sdrtrunks with the same radio system listen to different sites of it. A call that one of them hears is for the
+talkgroups of each of them, so `talkgroup_ids` has those of every site. A call that several of them hear is one call:
+`instance_ids` are the sdrtrunks that heard it, and `instance_id` is the one that reported it first. It goes on until
+none of them hears it, and its audio comes from one of them at a time.
 
 `encrypted` calls have no audio. sdrtrunk only tells that such a call goes on, so the relay ends it when it hasn't heard
 of it for 3 seconds.

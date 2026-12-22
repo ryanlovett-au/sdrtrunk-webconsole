@@ -125,7 +125,7 @@ Instance (one sdrtrunk to connect to)
 | Table | Key columns |
 |---|---|
 | `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
-| `instances` | `id` (uuid7), `name`, `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
+| `instances` | `id` (uuid7), `name`, `radio_system` (the same for the sdrtrunks that listen to sites of one radio system), `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
 | `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: the alias's talkgroups and ranges as sdrtrunk sends them), `numbers` (the same as text), `removed_at`, `normally_encrypted`, `encrypted_streak`, `clear_streak`, `encryption_observed_at` (what the relay learned for the clear audio alert) |
 | `console_layouts` | `id`, `user_id`, `name`, `columns` (JSON: width of each column, in cards), `groups` (JSON: id, name, column, talkgroup ids) |
 
@@ -244,6 +244,25 @@ talkgroup. The order is the same as sdrtrunk's own: a fully qualified address on
 otherwise a DMR alias limited to the call's timeslot, then an exact value, then a range. A call can match several
 talkgroups when talkgroups are patched together.
 
+### Several sites of one radio system
+
+sdrtrunks that are given the same radio system listen to different sites of it, and each has its own directory. On one
+radio system a talkgroup is the same everywhere, so:
+
+- A call that one of them hears is also looked up in the directories of the others, in any alias list, and is for the
+  talkgroups it finds there too. A card for the talkgroup of either site shows it.
+- A talkgroup that their directories have with the same talkgroups is one talkgroup on the console: the default layout
+  and the layout editor show one of them, from the sdrtrunk that comes first by name.
+- A talkgroup has one call at a time, so a call that another of them reports to the same talkgroup, starting within 2
+  seconds of the call (or while it goes on), is the same call when the radio that talks isn't a different one. It is
+  shown once, and lasts until no site hears it any more.
+- Its audio comes from the site that sent some first. When that site is quiet for half a second, another site takes
+  over from where the audio got to. Where it got to is reckoned from when each sdrtrunk says the call started and the
+  number of each 20 ms packet, so the clocks of the radio machines have to be right (NTP).
+
+sdrtrunks without a radio system, or with different ones, are kept apart: their talkgroups and calls are their own.
+Talkgroups are still edited in the directory of each sdrtrunk.
+
 ### Keeping up with upstream
 
 The web API is new and may change. To keep that contained:
@@ -308,7 +327,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 
 ## 10. UI
 
-- **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, disable, status).
+- **Admin:** users (invite, role, disable), sdrtrunk instances (add, test, replace token, radio system, disable, status).
 - **Talkgroup editor** (admins, Administration → Talkgroups): sdrtrunk's aliases as a spreadsheet, as in the desktop
   console's alias sheet: alias list, group, name, protocol, talkgroups, colour, icon, listen, record and stream. Arrow
   keys, typing over a cell, copy and paste with Excel and Google Sheets (pasting past the last row adds aliases), fill
@@ -379,6 +398,5 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 - Per-user or per-role talkgroup permissions (the relay already routes by subscription, so it enforces them there).
 - Managing sdrtrunk's Do Not Follow setting from this app (§8).
 - Talkgroups without an alias in the directory, created as they are heard.
-- Several instances on the same system: merged directory entries and cross-instance duplicate suppression.
 - Phone layout; installable web app.
 - Several relay processes (sharding by instance) if one is ever not enough.

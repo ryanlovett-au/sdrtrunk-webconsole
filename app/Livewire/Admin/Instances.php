@@ -24,6 +24,9 @@ class Instances extends Component
 
     public string $name = '';
 
+    /** Shared by the sdrtrunks that listen to the same radio system at different sites */
+    public string $radioSystem = '';
+
     public string $url = '';
 
     public string $token = '';
@@ -52,6 +55,22 @@ class Instances extends Component
             ->get();
     }
 
+    /**
+     * The radio systems already named, to pick from.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function radioSystems(): array
+    {
+        return $this->instances()
+            ->flatMap(fn (Instance $instance): array => filled($instance->radio_system) ? [$instance->radio_system] : [])
+            ->unique(fn (string $name): string => mb_strtolower($name))
+            ->sort()
+            ->values()
+            ->all();
+    }
+
     #[Computed]
     public function relayRunning(): bool
     {
@@ -75,10 +94,12 @@ class Instances extends Component
     {
         $this->url = rtrim(trim($this->url), '/');
         $this->token = trim($this->token);
+        $this->radioSystem = trim($this->radioSystem);
         $this->testError = null;
 
         $this->validate([
             'name' => ['required', 'string', 'max:255'],
+            'radioSystem' => ['nullable', 'string', 'max:255'],
             'url' => ['required', 'string', 'max:255', 'url:http,https', 'regex:#^https?://[^/?\#@]+$#i'],
             'token' => [$this->editingId === null ? 'required' : 'nullable', 'string', 'max:1000'],
         ], [
@@ -100,12 +121,18 @@ class Instances extends Component
             }
         }
 
-        $instance->fill(['name' => $this->name, 'url' => $this->url, 'api_token' => $token])->save();
+        $instance->fill([
+            'name' => $this->name,
+            // Spelled as it already is, so that the sdrtrunks of a system show it the same way
+            'radio_system' => $this->radioSystem === '' ? null : (collect($this->radioSystems())->first(fn (string $name): bool => mb_strtolower($name) === mb_strtolower($this->radioSystem)) ?? $this->radioSystem),
+            'url' => $this->url,
+            'api_token' => $token,
+        ])->save();
         $relay->instancesChanged();
 
         Flux::modal('instance')->close();
         Flux::toast(variant: 'success', text: __(':name saved.', ['name' => $instance->name]));
-        $this->reset('editingId', 'name', 'url', 'token');
+        $this->reset('editingId', 'name', 'radioSystem', 'url', 'token');
     }
 
     public function setEnabled(string $instanceId, bool $enabled, RelayControl $relay): void
@@ -147,6 +174,7 @@ class Instances extends Component
         $this->reset('token', 'testError');
         $this->editingId = $instance?->id;
         $this->name = $instance->name ?? '';
+        $this->radioSystem = $instance->radio_system ?? '';
         $this->url = $instance->url ?? '';
 
         Flux::modal('instance')->show();

@@ -42,7 +42,7 @@ class Relay
     /** @var array<string, array{address: string, connection: LiveConnection}> by instance id */
     private array $connections = [];
 
-    /** @var array<string, string> names the switchboard has, by instance id */
+    /** @var array<string, string> names and radio systems the switchboard has, by instance id */
     private array $names = [];
 
     /** @var array<string, int|null> when the talkgroups that the switchboard has were synced, by instance id */
@@ -95,9 +95,11 @@ class Relay
                 $this->connect($instance, $address);
             }
 
-            if (($this->names[$id] ?? null) !== $instance->name) {
-                $this->names[$id] = $instance->name;
-                $this->switchboard->setInstance($id, $instance->name);
+            $named = $instance->name."\n".$instance->systemKey();
+
+            if (($this->names[$id] ?? null) !== $named) {
+                $this->names[$id] = $named;
+                $this->switchboard->setInstance($id, $instance->name, $instance->systemKey());
             }
 
             $syncedAt = $instance->directory_synced_at?->getTimestamp();

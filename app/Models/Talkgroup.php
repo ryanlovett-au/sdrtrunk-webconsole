@@ -66,7 +66,10 @@ class Talkgroup extends Model
     /**
      * What the console page shows on a card. An unavailable talkgroup keeps its place in saved layouts.
      *
-     * @return array{id: string, name: string, numbers: string, color: string|null, available: bool}
+     * The sdrtrunks of a radio system each have the talkgroups, and a call that one of them hears is for those of all of
+     * them. So a talkgroup is the same as those with the same key, and the console shows one of them.
+     *
+     * @return array{id: string, name: string, numbers: string, color: string|null, available: bool, system: string, key: string}
      */
     public function forConsole(): array
     {
@@ -76,7 +79,25 @@ class Talkgroup extends Model
             'numbers' => $this->numbers,
             'color' => $this->color,
             'available' => $this->removed_at === null && $this->instance?->enabled === true,
+            'system' => $this->instance?->systemName() ?? '',
+            'key' => $this->sharedKey(),
         ];
+    }
+
+    /**
+     * The same for the talkgroups of the sdrtrunks of a radio system that have the same talkgroups.
+     */
+    public function sharedKey(): string
+    {
+        $identifiers = array_map(function (array $identifier): array {
+            ksort($identifier);
+
+            return $identifier;
+        }, $this->identifiers);
+        $identifiers = array_map(fn (array $identifier): string => (string) json_encode($identifier), $identifiers);
+        sort($identifiers);
+
+        return hash('xxh128', ($this->instance?->systemKey() ?? "instance:{$this->instance_id}").'|'.implode(',', $identifiers));
     }
 
     /**

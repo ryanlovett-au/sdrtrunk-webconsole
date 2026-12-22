@@ -2,6 +2,7 @@
 
 namespace App\Relay;
 
+use App\Models\Instance;
 use App\Sdrtrunk\AudioPacket;
 use App\Sdrtrunk\Call;
 use Closure;
@@ -15,7 +16,12 @@ use SplObjectStorage;
  * A call in the clear on a talkgroup that is normally encrypted raises a clear audio alert (clear_alert), see
  * {@see EncryptionHistory}.
  *
- * @phpstan-type CallView array{id: int, instance_id: string, talkgroup_ids: list<string>, active: bool, started_at: int, duration_ms: int, frequency: int|null, to: array{value: int|null, ...}, ...}
+ * sdrtrunks with the same radio system listen to different sites of it. They share talkgroups, so a call that one of
+ * them hears is for the talkgroups of all of them. A call that several of them hear is one call, played from one site at
+ * a time.
+ *
+ * @phpstan-type CallView array{id: int, instance_id: string, instance_ids: list<string>, talkgroup_ids: list<string>, active: bool, encrypted: bool, started_at: int, duration_ms: int, frequency: int|null, to: array{value: int|null, ...}, ...}
+ * @phpstan-type Source array{instance: string, call: Call}
  */
 class Switchboard
 {
@@ -28,7 +34,16 @@ class Switchboard
     /** sdrtrunk updates an encrypted call about twice a second while it goes on, and treats it as over after this long */
     private const int ENCRYPTED_CALL_TIMEOUT_MS = 3000;
 
-    /** @var array<string, array{name: string, online: bool, channels: array<string, array<string, mixed>>}> */
+    /** A call that another site of the radio system reports is the same call when it starts within this time of it */
+    private const int SHARED_CALL_WINDOW_MS = 2000;
+
+    /** The audio of a call that several sites hear comes from another site once the one it came from is quiet this long */
+    private const int AUDIO_SWITCH_MS = 500;
+
+    /** Each packet of audio is this long */
+    private const int PACKET_MS = 20;
+
+    /** @var array<string, array{name: string, system: string, online: bool, channels: array<string, array<string, mixed>>}> */
     private array $instances = [];
 
     /** @var array<string, TalkgroupIndex> by instance id */
@@ -42,6 +57,12 @@ class Switchboard
 
     /** @var array<string, array<int, array{call: Call, heard: int}>> encrypted calls in progress and when they were last heard, by instance id and call key */
     private array $encrypted = [];
+
+    /** @var array<int, array<string, Source>> what each site reports of a call, by call id and site. The first one leads. */
+    private array $sources = [];
+
+    /** @var array<int, array{source: string, until: int, heard: int}> the site the audio of a call comes from, where in the call it got to and when that site last sent some, by call id */
+    private array $feeds = [];
 
     /** @var array<int, AudioBatch> audio that is waiting to be sent, by call id */
     private array $audio = [];
@@ -82,9 +103,12 @@ class Switchboard
      * From sdrtrunk
      */
 
-    public function setInstance(string $instanceId, string $name): void
+    /**
+     * @param  string|null  $system  the same for the sdrtrunks of a radio system, see {@see Instance::systemKey()}
+     */
+    public function setInstance(string $instanceId, string $name, ?string $system = null): void
     {
-        $this->instances[$instanceId] = ['name' => $name] + ($this->instances[$instanceId] ?? ['online' => false, 'channels' => []]);
+        $this->instances[$instanceId] = ['name' => $name, 'system' => $system ?? "instance:{$instanceId}"] + ($this->instances[$instanceId] ?? ['online' => false, 'channels' => []]);
         $this->broadcastInstance($instanceId);
     }
 
@@ -166,7 +190,7 @@ class Switchboard
 
         if ($endedId !== null) {
             // Details are sometimes added after a call. It only goes on when it also got longer.
-            if ($call->duration <= ($this->calls[$endedId]['duration_ms'] ?? PHP_INT_MAX)) {
+            if ($call->duration <= ($this->sources[$endedId][$this->source($instanceId, $call->key)]['call']->duration ?? PHP_INT_MAX)) {
                 return;
             }
 
@@ -200,12 +224,14 @@ class Switchboard
 
     /**
      * Takes a packet of audio, which leaves with the next {@see sendAudio()}.
+     *
+     * @param  int|null  $now  in milliseconds
      */
-    public function audioPacket(string $instanceId, AudioPacket $packet): void
+    public function audioPacket(string $instanceId, AudioPacket $packet, ?int $now = null): void
     {
         $id = $this->activeIds[$instanceId][$packet->callKey] ?? $this->endedIds[$instanceId][$packet->callKey] ?? null;
 
-        if ($id === null) {
+        if ($id === null || ! $this->isPlayed($id, $instanceId, $packet, $now ?? intdiv(hrtime(true), 1_000_000))) {
             return;
         }
 
@@ -330,29 +356,163 @@ class Switchboard
             $this->replaceEncrypted($instanceId, $call);
         }
 
-        $id = $this->activeIds[$instanceId][$call->key] ??= ++$this->lastCallId;
-        $view = $this->view($id, $instanceId, $call);
-
-        // sdrtrunk only reports a call in the clear when there is audio to play
-        if ($call->active && ! $call->encrypted && ! isset($this->calls[$id]) && array_any($view['talkgroup_ids'], $this->encryption->isNormallyEncrypted(...))) {
-            $this->clearAlerts[$id] = true;
-        }
-
-        if (! $call->active && ! isset($this->recorded[$id])) {
-            $this->recorded[$id] = true;
-            array_map(fn (string $talkgroupId) => $this->encryption->record($talkgroupId, $call->encrypted), $view['talkgroup_ids']);
-        }
-
-        $view['clear_alert'] = isset($this->clearAlerts[$id]);
-        $this->calls[$id] = $view;
+        $id = $this->activeIds[$instanceId][$call->key] ??= $this->sharedCall($instanceId, $call) ?? ++$this->lastCallId;
+        $this->sources[$id][$this->source($instanceId, $call->key)] = ['instance' => $instanceId, 'call' => $call];
 
         if (! $call->active) {
             unset($this->activeIds[$instanceId][$call->key]);
             $this->endedIds[$instanceId] = array_slice($this->endedIds[$instanceId] ?? [], 1 - self::ENDED_CALLS, null, true) + [$call->key => $id];
         }
 
-        $this->publish($view);
+        $this->refresh($id, record: true);
         $this->forgetOldCalls();
+    }
+
+    /**
+     * Makes the call as browsers see it again from what the sites report, and sends it when it changed.
+     *
+     * @param  bool  $record  whether a call that ended tells the encryption history about its talkgroups
+     */
+    private function refresh(int $id, bool $record): void
+    {
+        $sources = $this->sources[$id] ?? [];
+
+        if ($sources === []) {
+            return;
+        }
+
+        $view = $this->view($id, $sources);
+
+        // sdrtrunk only reports a call in the clear when there is audio to play
+        if ($view['active'] && ! $view['encrypted'] && ! isset($this->calls[$id]) && array_any($view['talkgroup_ids'], $this->encryption->isNormallyEncrypted(...))) {
+            $this->clearAlerts[$id] = true;
+        }
+
+        if ($record && ! $view['active'] && ! isset($this->recorded[$id])) {
+            $this->recorded[$id] = true;
+            array_map(fn (string $talkgroupId) => $this->encryption->record($talkgroupId, $view['encrypted']), $view['talkgroup_ids']);
+        }
+
+        $view['clear_alert'] = isset($this->clearAlerts[$id]);
+
+        if (($this->calls[$id] ?? null) === $view) {
+            // Another site reported what was already known
+            return;
+        }
+
+        $this->calls[$id] = $view;
+        $this->publish($view);
+    }
+
+    /**
+     * The call that another site of the radio system already reported, when this is the same call.
+     *
+     * On one radio system a talkgroup has one call at a time, so it is the same call when it is to the same talkgroup at
+     * the same time. A site that is slower to report it, or that joins it late, can start it a little before or after.
+     */
+    private function sharedCall(string $instanceId, Call $call): ?int
+    {
+        $system = $this->instances[$instanceId]['system'] ?? null;
+
+        if ($system === null || $call->toValue === null) {
+            return null;
+        }
+
+        $shared = null;
+        $closest = PHP_INT_MAX;
+
+        foreach ($this->sources as $id => $sources) {
+            $lead = reset($sources);
+            $view = $this->calls[$id] ?? null;
+
+            if ($lead === false || $view === null
+                || ($this->instances[$lead['instance']]['system'] ?? null) !== $system
+                || in_array($instanceId, array_column($sources, 'instance'), true)
+                || ! $this->isSameCall($lead['call'], $call)) {
+                continue;
+            }
+
+            $start = $view['started_at'];
+            $end = $start + $view['duration_ms'];
+
+            if ($call->startedAt < $start - self::SHARED_CALL_WINDOW_MS || (! $view['active'] && $call->startedAt > $end + self::SHARED_CALL_WINDOW_MS)) {
+                continue;
+            }
+
+            if (abs($call->startedAt - $start) < $closest) {
+                $closest = abs($call->startedAt - $start);
+                $shared = $id;
+            }
+        }
+
+        return $shared;
+    }
+
+    private function isSameCall(Call $a, Call $b): bool
+    {
+        return $a->protocol === $b->protocol
+            && $a->toTalkgroup === $b->toTalkgroup
+            && $a->toValue === $b->toValue
+            && $a->toFullyQualified === $b->toFullyQualified
+            // Unknown at one site until it hears who talks
+            && ($a->fromValue === null || $b->fromValue === null || $a->fromValue === $b->fromValue);
+    }
+
+    /**
+     * Whether a packet of audio is played. The audio of a call that several sites hear comes from one of them. When that
+     * one goes quiet, another takes over from where the audio got to, so that what was already played isn't repeated.
+     *
+     * @param  int  $now  in milliseconds
+     */
+    private function isPlayed(int $id, string $instanceId, AudioPacket $packet, int $now): bool
+    {
+        $source = $this->source($instanceId, $packet->callKey);
+        $call = $this->sources[$id][$source]['call'] ?? null;
+
+        if ($call === null) {
+            return false;
+        }
+
+        // Where in the call it is, by the clock of the sdrtrunk that heard it
+        $at = $call->startedAt + $packet->sequence * self::PACKET_MS;
+        $feed = $this->feeds[$id] ?? null;
+
+        if ($feed !== null && $feed['source'] !== $source
+            && ($now - $feed['heard'] < self::AUDIO_SWITCH_MS || $at < $feed['until'] - intdiv(self::PACKET_MS, 2))) {
+            return false;
+        }
+
+        $this->feeds[$id] = ['source' => $source, 'until' => max($feed['until'] ?? 0, $at + self::PACKET_MS), 'heard' => $now];
+
+        return true;
+    }
+
+    private function source(string $instanceId, int $key): string
+    {
+        return "{$instanceId}/{$key}";
+    }
+
+    /**
+     * The talkgroups of a call that a site reported, from the directories of every sdrtrunk of the radio system. Those
+     * of the site come first, then for each talkgroup that was called or patched, those of the other sites.
+     *
+     * @return list<string> talkgroup ids
+     */
+    private function matchTalkgroups(string $instanceId, Call $call): array
+    {
+        $system = $this->instances[$instanceId]['system'] ?? null;
+        $ids = [($this->indexes[$instanceId] ?? new TalkgroupIndex)->matchEach($call)];
+
+        foreach ($this->indexes as $otherId => $index) {
+            if ($otherId !== $instanceId && $system !== null && ($this->instances[$otherId]['system'] ?? null) === $system) {
+                $ids[] = $index->matchEach($call, anyList: true);
+            }
+        }
+
+        // By the talkgroup that was called, then by each that was patched to it
+        $ordered = count($ids) === 1 ? $ids[0] : array_merge(...array_map(null, ...$ids));
+
+        return array_values(array_unique(array_filter($ordered)));
     }
 
     /**
@@ -362,13 +522,13 @@ class Switchboard
     {
         return array_any(
             ($this->activeIds[$instanceId] ?? []) + ($this->endedIds[$instanceId] ?? []),
-            function (int $id, int $key) use ($encrypted): bool {
-                $call = $this->calls[$id] ?? null;
+            function (int $id, int $key) use ($instanceId, $encrypted): bool {
+                $call = $this->sources[$id][$this->source($instanceId, $key)]['call'] ?? null;
 
                 return $key > 0 && $call !== null
-                    && $call['frequency'] === $encrypted->frequency
-                    && $call['to']['value'] === $encrypted->toValue
-                    && ($call['active'] || $encrypted->startedAt <= $call['started_at'] + $call['duration_ms']);
+                    && $call->frequency === $encrypted->frequency
+                    && $call->toValue === $encrypted->toValue
+                    && ($call->active || $encrypted->startedAt <= $call->startedAt + $call->duration);
             },
         );
     }
@@ -406,7 +566,16 @@ class Switchboard
             return;
         }
 
-        unset($this->activeIds[$instanceId][$key], $this->calls[$id], $this->clearAlerts[$id], $this->recorded[$id]);
+        unset($this->activeIds[$instanceId][$key], $this->sources[$id][$this->source($instanceId, $key)]);
+
+        if (($this->sources[$id] ?? []) !== []) {
+            // Other sites still report it
+            $this->refresh($id, record: false);
+
+            return;
+        }
+
+        unset($this->sources[$id], $this->feeds[$id], $this->calls[$id], $this->clearAlerts[$id], $this->recorded[$id]);
         $message = $this->encode(['type' => 'call_removed', 'id' => $id]);
 
         foreach ($this->clients() as $client) {
@@ -419,12 +588,13 @@ class Switchboard
 
     private function endCalls(string $instanceId): void
     {
-        foreach ($this->activeIds[$instanceId] ?? [] as $id) {
-            if (isset($this->calls[$id])) {
-                $call = $this->calls[$id];
-                $call['active'] = false;
-                $this->calls[$id] = $call;
-                $this->publish($call);
+        foreach ($this->activeIds[$instanceId] ?? [] as $key => $id) {
+            $source = $this->source($instanceId, $key);
+
+            if (isset($this->sources[$id][$source])) {
+                $this->sources[$id][$source]['call'] = $this->sources[$id][$source]['call']->ended();
+                // Other sites can still be hearing it
+                $this->refresh($id, record: false);
             }
         }
 
@@ -496,30 +666,43 @@ class Switchboard
             }
 
             if (! $call['active']) {
-                unset($this->calls[$id], $this->clearAlerts[$id], $this->recorded[$id]);
+                unset($this->calls[$id], $this->sources[$id], $this->feeds[$id], $this->clearAlerts[$id], $this->recorded[$id]);
                 $excess--;
             }
         }
     }
 
     /**
-     * A call as browsers receive it.
+     * A call as browsers receive it, from what each site reported of it. The site that reported it first leads.
      *
+     * @param  non-empty-array<string, Source>  $sources
      * @return CallView
      */
-    private function view(int $id, string $instanceId, Call $call): array
+    private function view(int $id, array $sources): array
     {
+        $lead = reset($sources);
+        $call = $lead['call'];
+        $calls = array_column($sources, 'call');
+        $start = min(array_map(fn (Call $call): int => $call->startedAt, $calls));
+        $end = max(array_map(fn (Call $call): int => $call->startedAt + $call->duration, $calls));
+        // Who talks can be known at one site before the others
+        $from = array_find($calls, fn (Call $call): bool => $call->fromValue !== null) ?? $call;
+
         return [
             'id' => $id,
-            'instance_id' => $instanceId,
-            'talkgroup_ids' => ($this->indexes[$instanceId] ?? new TalkgroupIndex)->match($call),
-            'active' => $call->active,
-            'started_at' => $call->startedAt,
-            'duration_ms' => $call->duration,
+            'instance_id' => $lead['instance'],
+            'instance_ids' => array_values(array_unique(array_column($sources, 'instance'))),
+            'talkgroup_ids' => array_values(array_unique(array_merge(...array_map(
+                fn (array $source): array => $this->matchTalkgroups($source['instance'], $source['call']),
+                array_values($sources),
+            )))),
+            'active' => array_any($calls, fn (Call $call): bool => $call->active),
+            'started_at' => $start,
+            'duration_ms' => $end - $start,
             'encrypted' => $call->encrypted,
             'to' => ['value' => $call->toValue, 'label' => $call->toLabel, 'alias' => $call->toAlias],
             'patched' => array_column($call->patched, 'value'),
-            'from' => ['value' => $call->fromValue, 'label' => $call->fromLabel, 'alias' => $call->fromAlias ?? $call->talkerAlias],
+            'from' => ['value' => $from->fromValue, 'label' => $from->fromLabel, 'alias' => $from->fromAlias ?? $from->talkerAlias],
             'protocol' => $call->protocol,
             'system' => $call->system,
             'site' => $call->site,

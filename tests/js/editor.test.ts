@@ -146,3 +146,25 @@ describe('LayoutEditor', () => {
         expect(editor.document().groups[1]).toEqual({ id: '2', name: 'Two', column: 1, cards: ['d', 'a'] });
     });
 });
+
+describe('LayoutEditor with several sdrtrunks', () => {
+    const at = (id: string, system: string, key: string): Talkgroup => ({ id, name: `Name ${id}`, numbers: '101', color: null, available: true, system, key });
+
+    it('treats a talkgroup that the sites of a radio system share as one', () => {
+        const north = at('north', 'GRN', 'grn-101');
+        const editor = new LayoutEditor(
+            { id: null, name: null, columns: [1], settings: null, saved: [], groups: [{ id: '1', name: 'One', column: 0, cards: [{ talkgroup: north }] }] },
+            // The list has one of them, which need not be the one on the layout
+            [at('south', 'GRN', 'grn-101'), at('city', 'City', 'city-101')],
+            'My layout',
+            4,
+        );
+
+        expect(editor.unused().map(({ id }) => id)).toEqual(['city']);
+        expect(editor.severalSystems()).toBe(true);
+        expect(editor.details(north)).toBe('101 · GRN');
+
+        editor.search = 'city';
+        expect(editor.found().map(({ id }) => id)).toEqual(['city']);
+    });
+});

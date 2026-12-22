@@ -116,6 +116,31 @@ class InstancesTest extends TestCase
         $this->assertSame('original', $instance->api_token);
     }
 
+    public function test_a_radio_system_is_spelled_as_it_already_is(): void
+    {
+        $this->actingAsAdmin();
+        $this->relay->shouldReceive('instancesChanged')->twice();
+        Instance::factory()->create(['radio_system' => 'GRN']);
+        $instance = Instance::factory()->create();
+
+        Livewire::test(Instances::class)
+            ->assertSee('GRN')
+            ->call('edit', $instance->id)
+            ->set('radioSystem', ' grn ')
+            ->call('save', true)
+            ->assertHasNoErrors();
+
+        $this->assertSame('GRN', $instance->refresh()->radio_system);
+
+        Livewire::test(Instances::class)
+            ->call('edit', $instance->id)
+            ->assertSet('radioSystem', 'GRN')
+            ->set('radioSystem', '')
+            ->call('save', true);
+
+        $this->assertNull($instance->refresh()->radio_system);
+    }
+
     public function test_an_instance_can_be_disabled_synced_and_removed(): void
     {
         Bus::fake();

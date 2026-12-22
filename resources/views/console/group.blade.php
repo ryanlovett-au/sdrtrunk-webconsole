@@ -29,7 +29,7 @@
         <template x-for="card in group.cards" :key="card.talkgroup.id">
             <article class="console-card" :data-state="look(card)" :style="cardStyle(card)">
                 <div class="console-card-row">
-                    <h2 class="console-card-name" x-text="card.talkgroup.name" :title="card.talkgroup.name"></h2>
+                    <h2 class="console-card-name" x-text="card.talkgroup.name" :title="talkgroupTitle(card.talkgroup)"></h2>
                     <span class="console-card-number console-mono" x-text="card.talkgroup.numbers"></span>
                 </div>
                 <div class="console-card-row">
@@ -61,7 +61,7 @@
             <template x-for="card in summary.rows" :key="card.talkgroup.id">
                 <li class="console-summary-row" :style="summaryStyle(card)">
                     <span class="console-summary-dot" aria-hidden="true"></span>
-                    <span class="console-summary-name" x-text="card.talkgroup.name" :title="card.talkgroup.name"></span>
+                    <span class="console-summary-name" x-text="card.talkgroup.name" :title="talkgroupTitle(card.talkgroup)"></span>
                     <span class="console-summary-talker console-mono" x-text="card.talker"></span>
                     <span class="console-summary-status" x-text="label(card)"></span>
                 </li>

@@ -323,7 +323,7 @@ class SwitchboardTest extends TestCase
         $connection->keepsUp = false;
         $this->reportCall(1, 101, 'call.started');
         $this->sendAudio(1, 0);
-        $this->reportCall(1, 101, 'call.updated');
+        $this->reportCall(1, 101, 'call.updated', ['durationMs' => 500]);
 
         $this->assertSame([], $connection->binary);
         $this->assertCount(2, $connection->messages('call'));
@@ -347,6 +347,106 @@ class SwitchboardTest extends TestCase
 
         $this->assertCount(Switchboard::RECENT_CALLS, $calls);
         $this->assertTrue($calls[0]['active'], 'A long call is kept until it ends');
+    }
+
+    public function test_the_sites_of_a_radio_system_share_talkgroups(): void
+    {
+        $this->connectNorth('system:grn');
+        [, $connection] = $this->client(['north-fire']);
+
+        // Heard only at home, it is still a call for the talkgroup of the other site
+        $this->reportCall(1, 101, 'call.started');
+        $this->report('north', 1, 102, 'call.started');
+
+        $calls = array_column($connection->messages('call'), 'call');
+        $this->assertCount(1, $calls);
+        $this->assertSame(['fire', 'north-fire'], $calls[0]['talkgroup_ids']);
+    }
+
+    public function test_other_radio_systems_keep_their_own_talkgroups_and_calls(): void
+    {
+        $this->connectNorth('instance:north');
+        [, $connection] = $this->client(['fire', 'north-fire']);
+
+        $this->reportCall(1, 101, 'call.started');
+        $this->report('north', 1, 101, 'call.started');
+
+        $calls = array_column($connection->messages('call'), 'call');
+        $this->assertSame([['fire'], ['north-fire']], array_column($calls, 'talkgroup_ids'));
+        $this->assertNotSame($calls[0]['id'], $calls[1]['id']);
+    }
+
+    public function test_a_call_that_several_sites_hear_is_one_call(): void
+    {
+        $this->connectNorth('system:grn');
+        [, $connection] = $this->client(['fire']);
+
+        $this->reportCall(1, 101, 'call.started', ['startMs' => 10_000]);
+        $this->report('north', 7, 101, 'call.started', ['startMs' => 10_300, 'from' => ['value' => 5, 'formatted' => '5', 'alias' => 'Engine 1']]);
+        $this->reportCall(1, 101, 'call.ended', ['state' => 'COMPLETE', 'startMs' => 10_000, 'durationMs' => 4000]);
+        $this->report('north', 7, 101, 'call.ended', ['state' => 'COMPLETE', 'startMs' => 10_300, 'durationMs' => 4500, 'from' => ['value' => 5, 'formatted' => '5', 'alias' => 'Engine 1']]);
+
+        $calls = array_column($connection->messages('call'), 'call');
+        $this->assertCount(1, array_unique(array_column($calls, 'id')));
+        $this->assertSame(['home', 'north'], end($calls)['instance_ids']);
+        $this->assertSame([true, true, true, false], array_column($calls, 'active'), 'It goes on while a site still hears it');
+        $this->assertSame([10_000, 4800, 'Engine 1'], [end($calls)['started_at'], end($calls)['duration_ms'], end($calls)['from']['alias']]);
+        $this->assertSame(['fire', 'north-fire'], end($calls)['talkgroup_ids']);
+    }
+
+    public function test_a_late_report_joins_the_call_it_belongs_to(): void
+    {
+        $this->connectNorth('system:grn');
+        [, $connection] = $this->client(['fire', 'ems']);
+
+        $this->reportCall(1, 101, 'call.started', ['startMs' => 10_000]);
+        $this->reportCall(1, 101, 'call.ended', ['state' => 'COMPLETE', 'startMs' => 10_000, 'durationMs' => 2000]);
+        $this->reportCall(2, 101, 'call.started', ['startMs' => 13_000]);
+        // North is slow to report the first call, and then reports the reply
+        $this->report('north', 1, 101, 'call.started', ['startMs' => 10_100]);
+        $this->report('north', 2, 101, 'call.started', ['startMs' => 13_050]);
+        // Another talkgroup is another call
+        $this->report('north', 3, 102, 'call.started', ['startMs' => 13_050]);
+
+        $this->assertSame([
+            ['home', 'north'],
+            ['home', 'north'],
+            ['north'],
+        ], array_values(array_map(fn (array $call): array => $call['instance_ids'], $this->latestCalls($connection))));
+    }
+
+    public function test_the_audio_of_a_shared_call_comes_from_one_site_and_carries_on_from_another(): void
+    {
+        $this->connectNorth('system:grn');
+        [, $connection] = $this->client(['fire']);
+
+        $this->reportCall(1, 101, 'call.started', ['startMs' => 10_000]);
+        $this->report('north', 7, 101, 'call.started', ['startMs' => 10_000]);
+
+        $this->sendAudioFrom('home', 1, now: 0, sequences: [0, 1, 2]);
+        $this->sendAudioFrom('north', 7, now: 100, sequences: [0, 1, 2]);
+        $this->assertSame([[0, 3]], $this->batches($connection));
+
+        // Home stops hearing it. North takes over from where the audio got to.
+        $this->sendAudioFrom('north', 7, now: 700, sequences: [2, 3, 4]);
+        $this->sendAudioFrom('home', 1, now: 750, sequences: [3]);
+        $this->assertSame([[0, 3], [3, 2]], $this->batches($connection));
+    }
+
+    public function test_a_site_that_stops_reporting_a_shared_call_leaves_it_to_the_others(): void
+    {
+        $this->connectNorth('system:grn');
+        [, $connection] = $this->client(['fire']);
+
+        $this->reportCall(1, 101, 'call.started');
+        $this->report('north', 7, 101, 'call.started');
+        $this->switchboard->callData('home', ['type' => 'call.removed', 'callKey' => 1]);
+
+        $this->assertSame([], $connection->messages('call_removed'));
+        $this->assertSame(['north'], array_values($this->latestCalls($connection))[0]['instance_ids']);
+
+        $this->switchboard->setOnline('north', false);
+        $this->assertFalse(array_values($this->latestCalls($connection))[0]['active']);
     }
 
     private function completeCall(int $key, int $talkgroup, bool $encrypted = false): void
@@ -374,10 +474,60 @@ class SwitchboardTest extends TestCase
      */
     private function reportCall(int $key, int $talkgroup, string $type, array $extra = []): void
     {
-        $this->switchboard->callData('home', ['type' => $type, 'call' => $extra + [
-            'callKey' => $key, 'state' => 'ACTIVE', 'protocol' => 'APCO25', 'aliasList' => 'Demo',
+        $this->report('home', $key, $talkgroup, $type, $extra);
+    }
+
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function report(string $instanceId, int $key, int $talkgroup, string $type, array $extra = []): void
+    {
+        $this->switchboard->callData($instanceId, ['type' => $type, 'call' => $extra + [
+            'callKey' => $key, 'state' => 'ACTIVE', 'protocol' => 'APCO25', 'aliasList' => $instanceId === 'home' ? 'Demo' : 'North',
             'to' => ['value' => $talkgroup, 'form' => 'TALKGROUP', 'formatted' => (string) $talkgroup],
         ]]);
+    }
+
+    /**
+     * A second sdrtrunk, whose alias list has the fire talkgroup under another number too.
+     */
+    private function connectNorth(string $system): void
+    {
+        $this->switchboard->setInstance('home', 'Home', $system === 'instance:north' ? null : $system);
+        $this->switchboard->setInstance('north', 'North', $system);
+        $this->switchboard->setOnline('north', true);
+        $this->switchboard->setIndex('north', new TalkgroupIndex([
+            (new Talkgroup)->forceFill(['id' => 'north-fire', 'alias_list' => 'North', 'identifiers' => [['protocol' => 'APCO25', 'value' => 101]]]),
+            (new Talkgroup)->forceFill(['id' => 'north-ems', 'alias_list' => 'North', 'identifiers' => [['protocol' => 'APCO25', 'value' => 102]]]),
+        ]));
+    }
+
+    /**
+     * @param  list<int>  $sequences
+     */
+    private function sendAudioFrom(string $instanceId, int $key, int $now, array $sequences): void
+    {
+        foreach ($sequences as $sequence) {
+            $this->switchboard->audioPacket($instanceId, new AudioPacket($key, $sequence, "{$instanceId} {$sequence}"), $now);
+        }
+
+        $this->switchboard->sendAudio();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>> the last that was sent of each call, by id
+     */
+    private function latestCalls(FakeConnection $connection): array
+    {
+        return array_column(array_column($connection->messages('call'), 'call'), null, 'id');
+    }
+
+    /**
+     * @return list<array{int, int}> the first sequence number and the number of packets of each audio message
+     */
+    private function batches(FakeConnection $connection): array
+    {
+        return array_map(fn (string $message): array => array_values(unpack('x5/nsequence/Ccount', $message)), $connection->binary);
     }
 
     private function sendAudio(int $key, int ...$sequences): void

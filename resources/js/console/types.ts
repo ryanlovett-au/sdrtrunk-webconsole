@@ -9,7 +9,10 @@ export interface Party {
 
 export interface Call {
     id: number;
+    /** The sdrtrunk that reported it first */
     instance_id: string;
+    /** Every sdrtrunk that heard it. Those of a radio system each report the calls they hear. */
+    instance_ids: string[];
     talkgroup_ids: string[];
     active: boolean;
     started_at: number;
@@ -63,6 +66,10 @@ export interface Talkgroup {
     available: boolean;
     /** Its group in sdrtrunk, when listing talkgroups */
     group?: string | null;
+    /** The radio system, or the sdrtrunk when it has none */
+    system?: string;
+    /** The same for the talkgroups that the sdrtrunks of a radio system share, which are one talkgroup on the console */
+    key?: string;
 }
 
 export interface Layout {

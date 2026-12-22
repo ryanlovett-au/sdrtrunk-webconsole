@@ -182,10 +182,23 @@ export class LayoutEditor {
         return this.groups.some((group) => group.cards.some((card) => this.isSelected(card.id)));
     }
 
+    /** Those of a radio system that another sdrtrunk of it shares, and that are on the layout, are left out. */
     unused(): Talkgroup[] {
-        const placed = new Set(this.groups.flatMap((group) => group.cards.map((card) => card.id)));
+        const placed = new Set(this.groups.flatMap((group) => group.cards.map(shared)));
 
-        return this.catalogue.filter((talkgroup) => !placed.has(talkgroup.id));
+        return this.catalogue.filter((talkgroup) => !placed.has(shared(talkgroup)));
+    }
+
+    /** Whether the talkgroups are from more than one radio system, which they are then labelled with. */
+    severalSystems(): boolean {
+        return new Set(this.catalogue.map((talkgroup) => talkgroup.system)).size > 1;
+    }
+
+    /** The second line of a tile */
+    details(talkgroup: Talkgroup): string {
+        const numbers = talkgroup.available ? talkgroup.numbers : 'not in sdrtrunk';
+
+        return this.severalSystems() && talkgroup.system ? `${numbers} · ${talkgroup.system}` : numbers;
     }
 
     /** The unused talkgroups that match the search. */
@@ -193,7 +206,7 @@ export class LayoutEditor {
         const words = this.search.toLowerCase().split(/\s+/).filter(Boolean);
 
         return this.unused().filter((talkgroup) => {
-            const text = `${talkgroup.name} ${talkgroup.numbers} ${talkgroup.group ?? ''}`.toLowerCase();
+            const text = `${talkgroup.name} ${talkgroup.numbers} ${talkgroup.group ?? ''} ${talkgroup.system ?? ''}`.toLowerCase();
 
             return words.every((word) => text.includes(word));
         });
@@ -258,4 +271,9 @@ function indexOrEnd(items: { id: string }[], id: string | null): number {
     const index = items.findIndex((item) => item.id === id);
 
     return index < 0 ? items.length : index;
+}
+
+/** What a talkgroup is the same as */
+function shared(talkgroup: Talkgroup): string {
+    return talkgroup.key ?? talkgroup.id;
 }

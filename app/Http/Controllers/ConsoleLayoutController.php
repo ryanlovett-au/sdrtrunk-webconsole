@@ -29,7 +29,7 @@ class ConsoleLayoutController extends Controller
     }
 
     /**
-     * Every talkgroup there is a card for.
+     * Every talkgroup there is a card for: one of those that the sdrtrunks of a radio system share.
      */
     public function talkgroups(): JsonResponse
     {
@@ -38,6 +38,8 @@ class ConsoleLayoutController extends Controller
             ->with('instance')
             ->whereHas('instance', fn ($query) => $query->where('enabled', true))
             ->get()
+            ->sortBy(fn (Talkgroup $talkgroup): string => $talkgroup->instance->name ?? '', SORT_NATURAL | SORT_FLAG_CASE)
+            ->unique(fn (Talkgroup $talkgroup): string => $talkgroup->sharedKey())
             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
             ->map(fn (Talkgroup $talkgroup): array => $talkgroup->forConsole() + ['group' => $talkgroup->alias_group])
             ->values());

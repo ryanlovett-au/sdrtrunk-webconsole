@@ -42,9 +42,20 @@ class TalkgroupIndex
     /**
      * The talkgroup that was called, followed by those patched to it.
      *
+     * @param  bool  $anyList  for a call that another sdrtrunk of the radio system heard, whose alias lists can differ
      * @return list<string> talkgroup ids
      */
-    public function match(Call $call): array
+    public function match(Call $call, bool $anyList = false): array
+    {
+        return array_values(array_unique(array_filter($this->matchEach($call, $anyList))));
+    }
+
+    /**
+     * The talkgroup that was called, followed by those patched to it, with null for each that isn't in the directory.
+     *
+     * @return list<string|null> talkgroup ids
+     */
+    public function matchEach(Call $call, bool $anyList = false): array
     {
         if (! $call->toTalkgroup) {
             return [];
@@ -52,17 +63,15 @@ class TalkgroupIndex
 
         $called = [['value' => $call->toValue, 'fullyQualified' => $call->toFullyQualified], ...$call->patched];
 
-        $ids = array_map(
-            fn (array $talkgroup): ?string => $this->find($call, $talkgroup['value'], $talkgroup['fullyQualified']),
+        return array_map(
+            fn (array $talkgroup): ?string => $this->find($call, $talkgroup['value'], $talkgroup['fullyQualified'], $anyList),
             $called,
         );
-
-        return array_values(array_unique(array_filter($ids)));
     }
 
-    private function find(Call $call, ?int $number, ?string $address): ?string
+    private function find(Call $call, ?int $number, ?string $address, bool $anyList): ?string
     {
-        if ($call->aliasList !== null) {
+        if ($call->aliasList !== null && ! $anyList) {
             return $this->findIn($call->aliasList, $call, $number, $address);
         }
 

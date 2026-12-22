@@ -57,7 +57,7 @@
                                     <template x-for="talkgroup in group.cards" :key="talkgroup.id">
                                         <button type="button" class="console-tile" :data-card="talkgroup.id" :aria-pressed="editor.isSelected(talkgroup.id)" @click="editor.toggle(talkgroup.id)" :title="talkgroup.name">
                                             <span class="console-tile-name" x-text="talkgroup.name"></span>
-                                            <span class="console-tile-number console-mono" x-text="talkgroup.available ? talkgroup.numbers : @js(__('not in sdrtrunk'))"></span>
+                                            <span class="console-tile-number console-mono" x-text="editor.details(talkgroup)"></span>
                                         </button>
                                     </template>
                                 </div>
@@ -76,7 +76,7 @@
                 <span class="console-group-count" x-text="editor.unused().length"></span>
             </div>
             <div class="console-unused-search">
-                <input type="search" class="console-field" x-model="editor.search" placeholder="{{ __('Search') }}" aria-label="{{ __('Search the unused talkgroups by name, number or group') }}">
+                <input type="search" class="console-field" x-model="editor.search" placeholder="{{ __('Search') }}" aria-label="{{ __('Search the unused talkgroups by name, number, group or radio system') }}">
                 <button type="button" class="console-button" @click="editor.selectFound()" :disabled="editor.found().length === 0">{{ __('Select all') }}</button>
             </div>
             <p class="console-group-empty" x-show="editor.found().length === 0" x-text="editor.search ? @js(__('Nothing matches.')) : @js(__('Every talkgroup is on the layout. Drag one here to take it off.'))"></p>
@@ -84,7 +84,7 @@
                 <template x-for="talkgroup in editor.found()" :key="talkgroup.id">
                     <button type="button" class="console-tile" :data-card="talkgroup.id" :aria-pressed="editor.isSelected(talkgroup.id)" @click="editor.toggle(talkgroup.id)" :title="talkgroup.name">
                         <span class="console-tile-name" x-text="talkgroup.name"></span>
-                        <span class="console-tile-number console-mono" x-text="talkgroup.numbers"></span>
+                        <span class="console-tile-number console-mono" x-text="editor.details(talkgroup)"></span>
                     </button>
                 </template>
             </div>

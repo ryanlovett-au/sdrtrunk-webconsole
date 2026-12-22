@@ -56,6 +56,24 @@ class ConsoleTest extends TestCase
             ->assertJsonPath('groups.1.name', 'Fire – South');
     }
 
+    public function test_the_sites_of_a_radio_system_share_their_talkgroups(): void
+    {
+        $identifiers = [['protocol' => 'APCO25', 'value' => 101]];
+        $north = Talkgroup::factory()->for(Instance::factory()->create(['name' => 'North', 'radio_system' => 'GRN']))->create(['name' => 'Fire North', 'alias_group' => 'Fire', 'identifiers' => $identifiers]);
+        $south = Talkgroup::factory()->for(Instance::factory()->create(['name' => 'South', 'radio_system' => 'grn']))->create(['name' => 'Fire South', 'alias_group' => 'Fire', 'identifiers' => $identifiers]);
+        Talkgroup::factory()->for(Instance::factory()->create(['name' => 'City']))->create(['name' => 'City Fire', 'alias_group' => 'Fire', 'identifiers' => $identifiers]);
+        $this->actingAs(User::factory()->create());
+
+        $groups = $this->getJson(route('console.layout'))->json('groups');
+        $this->assertSame(['Fire – City', 'Fire – GRN'], array_column($groups, 'name'));
+        $this->assertSame([['City Fire'], ['Fire North']], array_map(fn (array $group): array => array_column(array_column($group['cards'], 'talkgroup'), 'name'), $groups));
+
+        $talkgroups = $this->getJson(route('console.talkgroups'))->json();
+        $this->assertSame(['City Fire', 'Fire North'], array_column($talkgroups, 'name'));
+        $this->assertSame(['City', 'GRN'], array_column($talkgroups, 'system'));
+        $this->assertSame($north->load('instance')->sharedKey(), $south->load('instance')->sharedKey());
+    }
+
     public function test_a_signed_in_browser_gets_a_ticket(): void
     {
         $user = User::factory()->create();

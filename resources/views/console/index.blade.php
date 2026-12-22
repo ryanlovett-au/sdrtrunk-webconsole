@@ -36,6 +36,7 @@
             <template x-for="{ instance, channel } in channels()" :key="instance.id + channel.key">
                 <div class="console-chip" :title="instance.name + ' – ' + (channel.name ?? '')">
                     <span class="console-dot" :data-state="channelState(channel)"></span>
+                    <span class="console-secondary" x-show="instances.length > 1" x-text="instance.name"></span>
                     <strong x-text="channelTitle(channel)"></strong>
                     <template x-for="detail in channelDetails(channel)" :key="detail"><span x-text="detail"></span></template>
                     <span class="console-secondary" x-text="channelLabel(channel)" :title="channel.state"></span>
@@ -140,7 +141,7 @@
                                 <td class="console-log-talkgroup" :style="logStyle(call)" x-text="board.label(call)"></td>
                                 <td class="console-mono" x-text="call.to.value ?? ''"></td>
                                 <td x-text="talker(call)"></td>
-                                <td x-text="call.site ?? ''"></td>
+                                <td x-text="logSite(call)"></td>
                                 <td class="console-mono" x-text="logDuration(call)"></td>
                                 <td :data-status="logStatus(call)" x-text="logStatus(call)" :title="gaps[call.id] ? @js(__('The sound was interrupted because it arrived too late from the server.')) : ''"></td>
                             </tr>

@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  *
  * @property string $id
  * @property string $name
+ * @property string|null $radio_system shared by the sdrtrunks that listen to the same radio system, at different sites
  * @property string $url
  * @property string $api_token
  * @property bool $enabled
@@ -35,7 +36,7 @@ class Instance extends Model
     /**
      * @var list<string>
      */
-    protected $fillable = ['name', 'url', 'api_token', 'enabled'];
+    protected $fillable = ['name', 'radio_system', 'url', 'api_token', 'enabled'];
 
     /**
      * @var list<string>
@@ -68,6 +69,22 @@ class Instance extends Model
     public function talkgroups(): HasMany
     {
         return $this->hasMany(Talkgroup::class);
+    }
+
+    /**
+     * The same for every sdrtrunk of the radio system. One without a radio system is a system of its own.
+     */
+    public function systemKey(): string
+    {
+        return filled($this->radio_system) ? 'system:'.mb_strtolower(trim($this->radio_system)) : 'instance:'.$this->id;
+    }
+
+    /**
+     * What the console calls the place a talkgroup is from: the radio system, or this sdrtrunk when it has none.
+     */
+    public function systemName(): string
+    {
+        return filled($this->radio_system) ? trim($this->radio_system) : $this->name;
     }
 
     public function client(): ApiClient
