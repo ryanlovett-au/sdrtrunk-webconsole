@@ -166,6 +166,35 @@ class ConsoleLayoutTest extends TestCase
         $this->assertNull($this->getJson(route('console.layout'))->json('id'));
     }
 
+    public function test_phones_keep_settings_of_their_own_which_start_as_those_of_the_computers(): void
+    {
+        $phone = ['User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'];
+        $loud = ['volume' => 1, 'pan' => 'left', 'muted' => false];
+        $this->save([$this->group('a', [$this->fire])]);
+        $this->saveSettings(['cards' => ['one' => $loud], 'collapsed' => ['a']]);
+
+        // Until a phone changes something, it has the settings of the computers
+        $this->assertSame(['a'], $this->withHeaders($phone)->getJson(route('console.layout'))->json('settings.collapsed'));
+        $this->assertSame(ConsoleLayout::sole()->id, $this->withHeaders($phone)->getJson(route('console.layout'))->json('id'));
+
+        $this->withHeaders($phone)->patchJson(route('console.settings'), ['collapsed' => [], 'layout' => null])->assertNoContent();
+
+        $this->assertSame([[], null, ['one']], [
+            $this->withHeaders($phone)->getJson(route('console.layout'))->json('settings.collapsed'),
+            $this->withHeaders($phone)->getJson(route('console.layout'))->json('id'),
+            array_keys($this->withHeaders($phone)->getJson(route('console.layout'))->json('settings.cards')),
+        ]);
+
+        // The computers keep theirs, and every phone shares the phones' settings
+        $this->withHeaders(['User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)']);
+        $this->assertSame([['a'], ConsoleLayout::sole()->id], [
+            $this->getJson(route('console.layout'))->json('settings.collapsed'),
+            $this->getJson(route('console.layout'))->json('id'),
+        ]);
+        $android = ['User-Agent' => 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36'];
+        $this->assertSame([], $this->withHeaders($android)->getJson(route('console.layout'))->json('settings.collapsed'));
+    }
+
     /**
      * @param  array<string, mixed>  $settings
      */

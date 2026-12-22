@@ -7,7 +7,8 @@ use App\Models\Talkgroup;
 use App\Models\User;
 
 /**
- * The layout that an operator chose, or the one that everybody starts with.
+ * The layout that an operator chose, or the one that everybody starts with, with their settings. Phones have their own,
+ * see {@see User::consoleSettings()}.
  */
 class BuildLayout
 {
@@ -16,17 +17,18 @@ class BuildLayout
     /**
      * @return array{id: string|null, name: string|null, columns: list<int>|null, groups: array<int, array<string, mixed>>, settings: array<string, mixed>|null, saved: array<int, array{id: string, name: string}>}
      */
-    public function build(User $user): array
+    public function build(User $user, bool $phone): array
     {
+        $settings = $user->consoleSettings($phone);
         $saved = $user->consoleLayouts()->orderBy('name')->get();
-        $layout = $saved->firstWhere('id', $user->console_settings['layout'] ?? null);
+        $layout = $saved->firstWhere('id', $settings['layout'] ?? null);
 
         return [
             'id' => $layout?->id,
             'name' => $layout?->name,
             'columns' => $layout?->columns,
             'groups' => $layout ? $this->groups($layout) : $this->defaultLayout->build()['groups'],
-            'settings' => $user->console_settings,
+            'settings' => $settings,
             'saved' => $saved->map(fn (ConsoleLayout $layout): array => ['id' => $layout->id, 'name' => $layout->name])->values()->all(),
         ];
     }

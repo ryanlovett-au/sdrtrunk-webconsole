@@ -1,4 +1,4 @@
-import type { Channel } from './types';
+import type { Channel, Instance } from './types';
 
 export type ChannelState = 'locked' | 'searching' | 'stopped';
 
@@ -9,6 +9,20 @@ export function channelState(channel: Channel): ChannelState {
 
     // Silence is normal on a conventional channel, but a control channel always transmits
     return ['NBFM', 'AM'].includes(channel.decoder ?? '') ? 'stopped' : 'searching';
+}
+
+/**
+ * One state for an sdrtrunk, as a phone shows it: receiving when any of its channels is, without a signal when one of
+ * them should have one, and otherwise quiet. Not connected counts as without a signal.
+ */
+export function instanceState(instance: Instance): ChannelState {
+    if (!instance.online) {
+        return 'searching';
+    }
+
+    const states = instance.channels.map(channelState);
+
+    return states.includes('locked') ? 'locked' : states.includes('searching') ? 'searching' : 'stopped';
 }
 
 export const CHANNEL_LABELS: Record<ChannelState, string> = { locked: 'Receiving', searching: 'No signal', stopped: 'Quiet' };

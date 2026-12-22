@@ -1,6 +1,6 @@
 import { AudioEngine } from './audio';
 import { Board, type Card, type Group, isLive, talker } from './board';
-import { CHANNEL_LABELS, channelDetails, channelState, channelTitle } from './channels';
+import { CHANNEL_LABELS, channelDetails, channelState, channelTitle, instanceState } from './channels';
 import { CLEAR_ALERT, CLEAR_ALERT_FILL, hex, ink, type Look, paint } from './colors';
 import { Connection, relayAddress } from './connection';
 import { type DraftColumn, LayoutEditor } from './editor';
@@ -678,7 +678,9 @@ export function radioConsole(config: ConsoleConfig) {
         channelTitle,
         channelDetails,
         channelState,
+        instanceState,
         channelLabel: (channel: Channel): string => CHANNEL_LABELS[channelState(channel)],
+        instanceLabel: (instance: Instance): string => (instance.online ? CHANNEL_LABELS[instanceState(instance)] : 'Not connected'),
 
         logStyle(call: Call): string {
             const card = this.board.cardOf(call);

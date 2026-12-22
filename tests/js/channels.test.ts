@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { channelDetails, channelState } from '../../resources/js/console/channels';
-import type { Channel } from '../../resources/js/console/types';
+import { channelDetails, channelState, instanceState } from '../../resources/js/console/channels';
+import type { Channel, Instance } from '../../resources/js/console/types';
 
 const channel = (changes: Partial<Channel>): Channel => ({
     key: '1',
@@ -25,5 +25,21 @@ describe('the channel strip', () => {
         expect(channelState(channel({}))).toBe('locked');
         expect(channelState(channel({ state: 'IDLE' }))).toBe('searching');
         expect(channelState(channel({ state: 'IDLE', decoder: 'NBFM' }))).toBe('stopped');
+    });
+});
+
+describe('instanceState', () => {
+    const instance = (online: boolean, states: (string | null)[]): Instance => ({
+        id: 'a',
+        name: 'Site',
+        online,
+        channels: states.map((state, index) => ({ key: String(index), name: null, system: null, site: null, frequency: null, decoder: 'P25_PHASE1', state })),
+    });
+
+    it('is receiving when any channel is, and otherwise says what is wrong', () => {
+        expect(instanceState(instance(true, ['IDLE', 'CONTROL']))).toBe('locked');
+        expect(instanceState(instance(true, ['IDLE']))).toBe('searching');
+        expect(instanceState(instance(true, []))).toBe('stopped');
+        expect(instanceState(instance(false, ['CONTROL']))).toBe('searching');
     });
 });

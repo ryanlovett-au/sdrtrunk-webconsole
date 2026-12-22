@@ -20,7 +20,8 @@ and encodes each call's audio as Opus. A relay process passes the calls and audi
 - An activity log of the calls on the console, or of all traffic.
 - The channels sdrtrunk is running, and whether they have a signal.
 - Layouts of their own, made by dragging groups and talkgroups around. Settings are kept in the account, so they
-  follow the operator to another computer.
+  follow the operator to another computer. Phones keep their own settings, shared by all of the operator's phones,
+  and show a compact view.
 
 ![The layout editor](docs/images/layout-editor.jpg)
 

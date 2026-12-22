@@ -203,6 +203,11 @@
     background: var(--console-chip-bg);
 }
 
+/* Only on a phone, see below */
+.console-site-chip {
+    display: none;
+}
+
 .console-secondary {
     color: var(--console-text-secondary);
 }
@@ -1285,8 +1290,7 @@
         display: none;
     }
 
-    /* On a phone the channels are one row, of their names and states, that scrolls sideways. Layouts are left to
-       bigger screens. */
+    /* On a phone the channels are one row, of each sdrtrunk and its state, that scrolls sideways */
     .console-strip {
         flex-wrap: nowrap;
         gap: 6px;
@@ -1296,9 +1300,24 @@
     }
 
     .console-strip-title,
-    .console-layout-bar,
-    .console-chip > span:not(.console-dot) {
+    .console-layout-bar > .console-button,
+    .console-strip > .console-chip:not(.console-site-chip),
+    .console-strip > .console-secondary {
         display: none;
+    }
+
+    .console-strip > .console-site-chip {
+        display: flex;
+    }
+
+    /* A phone picks a layout, but layouts are edited on a bigger screen */
+    .console-layout-bar {
+        flex: none;
+    }
+
+    .console-layout-bar .console-field {
+        min-height: 28px;
+        max-width: 45vw;
     }
 
     .console-chip {

@@ -30,12 +30,13 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
  * @property string|null $remember_token
- * @property array<string, mixed>|null $console_settings
+ * @property array<string, mixed>|null $console_settings on computers
+ * @property array<string, mixed>|null $console_phone_settings on phones, null until a phone changes one
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'console_settings'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'console_settings', 'console_phone_settings'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -55,7 +56,19 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'role' => Role::class,
             'console_settings' => 'array',
+            'console_phone_settings' => 'array',
         ];
+    }
+
+    /**
+     * How the console is set on the operator's computers, or on their phones. Phones start with the settings of the
+     * computers, and keep their own from the first change.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function consoleSettings(bool $phone): ?array
+    {
+        return $phone ? ($this->console_phone_settings ?? $this->console_settings) : $this->console_settings;
     }
 
     /**

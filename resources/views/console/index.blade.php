@@ -43,6 +43,14 @@
                 </div>
             </template>
 
+            {{-- On a phone, one for each sdrtrunk instead --}}
+            <template x-for="instance in instances" :key="instance.id">
+                <div class="console-chip console-site-chip" :title="instance.name + ' – ' + instanceLabel(instance)">
+                    <span class="console-dot" :data-state="instanceState(instance)"></span>
+                    <strong x-text="instance.name"></strong>
+                </div>
+            </template>
+
             <span class="console-secondary" x-show="connected && channels().length === 0" x-cloak>{{ __('No channels are running.') }}</span>
 
             <div class="console-layout-bar" x-show="! editor">

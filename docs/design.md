@@ -139,7 +139,10 @@ Instance (one sdrtrunk to connect to)
   the standard one: every talkgroup, in groups that fit themselves to the screen. A talkgroup that sdrtrunk no longer
   has keeps its place in the layout, but isn't shown.
 - **How an operator set the cards is kept apart from the layouts** (`users.console_settings`: volume, side and mute of
-  each card, muted and collapsed groups, the layout in use), so it is the same in every layout and browser. A group's
+  each card, muted and collapsed groups, the layout in use), so it is the same in every layout and browser. Phones have
+  their own (`users.console_phone_settings`), shared by all of the operator's phones, as the rest is by all of their
+  computers. A phone is a browser that says `Mobi` in its user agent, so tablets count as computers. A phone starts
+  with the computers' settings and keeps its own from its first change. A phone picks a layout but doesn't edit one. A group's
   L/B/R buttons set the side of all of its cards at once, and show which side when they all agree. Its speaker button
   opens its mute and its volume (`groupVolumes`), which turns each of its cards down by that much, so at 100% nothing
   changes and a card is never louder than its group. The page
@@ -326,7 +329,8 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
   asks for a playback audio session (Safari's `navigator.audioSession`, which also keeps the silent switch from muting
   it), and on a touch screen sends the mix through an `<audio>` element, which shows on the lock screen with a pause
   button. When the page is back in front, sound that the phone stopped starts again. On a phone the channels are one
-  row of names and states, and layouts are edited on a bigger screen.
+  row with each sdrtrunk's name and state (receiving when any of its channels is), and layouts are edited on a bigger
+  screen.
 - HTTPS is required for AudioWorklet and WebCodecs; production is always TLS. `localhost` is the only plain-HTTP
   exception.
 
