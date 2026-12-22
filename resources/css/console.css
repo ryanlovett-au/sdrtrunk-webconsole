@@ -234,12 +234,16 @@
     gap: 12px;
 }
 
-/* As wide as its cards need, and a share of what is left. What doesn't fit goes below. */
+/*
+ * As wide as its cards need, and a share of what is left, but never room for another card: a column of three cards
+ * always shows three side by side. What doesn't fit goes below.
+ */
 .console-column {
     display: grid;
     flex: var(--column-width) 1 calc(var(--column-width) * 266px + 12px);
     gap: 12px;
     min-width: 0;
+    max-width: calc((var(--column-width) + 1) * 266px + 11px);
 }
 
 .console-column:empty {
@@ -700,6 +704,7 @@
 .console-editor-column {
     display: flex;
     flex: var(--column-width) 1 calc((var(--column-width) * 266px + 12px) * var(--scale, 1));
+    max-width: calc(((var(--column-width) + 1) * 266px + 11px) * var(--scale, 1));
     flex-direction: column;
     gap: 8px;
     container-type: inline-size;
@@ -745,7 +750,7 @@
 
 /* As many talkgroups side by side as cards on the console. A long group scrolls by itself. */
 .console-editor-groups .console-tiles {
-    grid-template-columns: repeat(auto-fill, minmax(min(calc(254px * var(--scale, 1)), 100%), 1fr));
+    grid-template-columns: repeat(var(--column-width), minmax(0, 1fr));
     max-height: 264px;
     overflow-y: auto;
 }
@@ -1079,6 +1084,11 @@
     .console-unused .console-tiles {
         flex: none;
         max-height: 30dvh;
+    }
+
+    /* A small screen has no room for wide columns */
+    .console-editor-groups .console-tiles {
+        grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
     }
 }
 
