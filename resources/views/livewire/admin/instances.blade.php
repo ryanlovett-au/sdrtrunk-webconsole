@@ -14,7 +14,7 @@
 
     @if ($this->instances->isEmpty())
         <flux:callout icon="signal" :heading="__('No sdrtrunk yet')">
-            <flux:callout.text>{{ __('In sdrtrunk, turn on the web server, add an account with the Listener role, sign in as it once to set its password, and create an API token for it. Then add its address and token here.') }}</flux:callout.text>
+            <flux:callout.text>{{ __('In sdrtrunk, turn on the web server, add an account with the Operator role, sign in as it once to set its password, and create an API token for it with the permissions playlist.read, playlist.write, events.read and audio.listen. Then add its address and token here.') }}</flux:callout.text>
         </flux:callout>
     @else
         <flux:table>

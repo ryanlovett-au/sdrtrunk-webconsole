@@ -1,39 +1,111 @@
 # SDRTrunk Web Console
 
-A multi-operator, browser-based radio console for [sdrtrunk](https://github.com/DSheirer/sdrtrunk). This
-Laravel application connects to the web API of an unmodified sdrtrunk, and relays its calls and Opus audio live to
-each operator according to their own console layout.
+A radio console in the browser for [sdrtrunk](https://github.com/DSheirer/sdrtrunk), for several operators at once.
+Each operator signs in with their own account, arranges talkgroups the way they like, and hears live calls from an
+unmodified sdrtrunk running on a radio machine somewhere else.
 
-Status: phase 4. The console plays live calls, with a card for every talkgroup that has its own volume, speaker and
-mute, an activity log and the state of sdrtrunk's channels. Encrypted calls are shown too. Operators arrange the cards in
-layouts of their own. An admin can set up a remote sdrtrunk with a configuration exported from the desktop Radio Console.
+![The console: talkgroup cards in groups, the channels sdrtrunk is running and the activity log](docs/images/console.jpg)
 
-| Topic | Doc |
-|---|---|
-| Architecture, protocols and phases | [docs/design.md](docs/design.md) |
-| Messages between the console page and the relay | [docs/protocol.md](docs/protocol.md) |
-| Forge deployment and local development | [docs/deployment.md](docs/deployment.md) |
+The app talks to sdrtrunk only through its web API, so sdrtrunk needs no changes or plugins. sdrtrunk does the decoding
+and encodes each call's audio as Opus. A relay process passes the calls and audio on to every console that wants them.
+
+## Features
+
+**For operators**
+
+- A card for each talkgroup with its state (receiving, hang time, encrypted), who is talking, and recent talkers.
+- Volume, mute and left / both / right speaker for each card, and for a whole group at once.
+- Several calls play at the same time, mixed in the browser.
+- A beep when a talkgroup that is normally encrypted carries a call in the clear.
+- An activity log of the calls on the console, or of all traffic.
+- The channels sdrtrunk is running, and whether they have a signal.
+- Layouts of their own, made by dragging groups and talkgroups around. Settings are kept in the account, so they
+  follow the operator to another computer.
+
+![The layout editor](docs/images/layout-editor.jpg)
+
+**For admins**
+
+- Users, invited by email, with the admin or operator role. Passkeys and two-factor authentication are built in.
+- The sdrtrunk installations to listen to, with a connection test and live status.
+- A talkgroup editor that works like a spreadsheet: type, copy and paste with Excel or Google Sheets, fill down,
+  undo, then save to sdrtrunk.
+- Talkgroups imported from a table copied from [RadioReference](https://www.radioreference.com).
+- A configuration exported from the desktop Radio Console, sent to a remote sdrtrunk.
+
+![The talkgroup editor with imported talkgroups waiting to be saved](docs/images/talkgroup-editor.jpg)
+
+![Importing talkgroups from RadioReference](docs/images/radioreference-import.jpg)
+
+### Several sdrtrunks
+
+One console can listen to several sdrtrunks. Those that listen to different sites of the same radio system are given
+the same **radio system**. Their talkgroups then appear once, and a call that more than one site hears plays once.
+If the site it is playing from loses the call, another site carries on from the same point. sdrtrunks of different
+radio systems are kept apart and labelled with their system.
+
+![Two sdrtrunks listening to sites of one radio system](docs/images/sdrtrunk-admin.jpg)
+
+## How it works
+
+```
+radio machine                       server                                browsers
+┌──────────────┐  web API over a   ┌─────────────────────────────────┐   ┌──────────────┐
+│   sdrtrunk   │◄──private link────┤ relay (console:relay)           ├──►│ console page │
+│ (unmodified) │  calls, events,   │   one connection per sdrtrunk   │   │ console page │
+└──────────────┘  Opus audio       │ Laravel app: accounts, layouts, │   │      …       │
+                                   │   admin pages, talkgroups       │   └──────────────┘
+                                   └─────────────────────────────────┘
+```
+
+- The **Laravel app** serves the pages, keeps users, layouts and a copy of sdrtrunk's aliases, and runs background
+  jobs with Horizon.
+- The **relay** is a long-running PHP process (ReactPHP). It holds one WebSocket connection to each sdrtrunk, works
+  out which talkgroups each call is for, and sends each browser only the calls and audio of its own cards.
+- The **browser** decodes Opus in WebAssembly and mixes the calls with the Web Audio API. Nothing is recorded on the
+  server.
+
+More detail is in [docs/design.md](docs/design.md) (architecture and decisions), [docs/protocol.md](docs/protocol.md)
+(messages between the page and the relay) and [docs/deployment.md](docs/deployment.md) (hosting).
+
+## Requirements
+
+- **sdrtrunk** with its web API: a nightly build newer than version 1.1.0. Give this app its own sdrtrunk account
+  with the **Operator** role and an API token with `playlist.read`, `playlist.write`, `events.read` and
+  `audio.listen`. Without `playlist.write`, everything works except editing talkgroups.
+- A **private link** between the server and the radio machine, such as WireGuard, ZeroTier or an SSH tunnel.
+  **Never open sdrtrunk's web server to the internet.**
+- **Server:** PHP 8.4, MySQL 8 and Redis 6.2 or newer, served over HTTPS (browsers only allow the audio features the
+  console needs on secure pages). Node is only needed to build the assets.
+- **Browsers:** a current Chrome, Edge, Firefox or Safari.
 
 ## Quick start
 
+To run it locally without a radio:
+
 ```bash
-composer setup
-php artisan migrate:fresh --seed
-composer dev
+composer setup                     # install, .env, key, migrate, build assets
+php artisan migrate:fresh --seed   # creates admin@example.com and operator@example.com
+composer dev                       # the web server, queue and Vite
 ```
 
-Sign in as `admin@example.com` with password `password`. Run `composer test` for the same checks CI runs.
-
-To work without a radio, run these as well, each in its own terminal:
+Then, each in its own terminal:
 
 ```bash
 php artisan console:simulate   # a stand-in for sdrtrunk that plays recorded calls
 php artisan console:relay      # the process between sdrtrunk and the console pages
-php artisan queue:work
 ```
 
-Then add an sdrtrunk under **Administration → sdrtrunk** with the address `http://127.0.0.1:8091` and the token
-`simulator`. A real sdrtrunk needs a build with the web API, which is newer than version 1.1.0.
+Sign in as `admin@example.com` with the password `password`. Under **Administration → sdrtrunk**, add the address
+`http://127.0.0.1:8091` with the token `simulator`, then open **Console** and turn the sound on.
+
+`composer test` runs the same checks as CI: Pint, PHPStan, the TypeScript tests and Pest.
+
+## Deployment
+
+The app runs on an ordinary Laravel host: nginx, PHP-FPM, MySQL and Redis, with the relay and Horizon kept running by
+supervisor. [docs/deployment.md](docs/deployment.md) covers the environment, the deploy script, nginx for the relay's
+WebSocket, and the private link to sdrtrunk.
 
 ## Credits
 
@@ -41,3 +113,5 @@ The logo and icons (`public/favicon.ico`, `public/favicon-32.png`, `public/apple
 `public/images/sdrtrunk-icon-*.png`) are sdrtrunk's, by Dennis Sheirer, taken from
 [sdrtrunk](https://github.com/DSheirer/sdrtrunk) (`src/main/resources/images/sdrtrunk`), which is licensed under the
 GNU General Public License v3.0. This project is not part of sdrtrunk.
+
+The screenshots show the simulator's made-up demo data.
