@@ -19,7 +19,7 @@ describe('card colours', () => {
     });
 
     it('shows what is happening, not which talkgroup it is', () => {
-        expect(paint('active', false).fill).toBe('#ff9447');
+        expect(paint('active', false).fill).toBe('#ffb47e');
         expect(paint('encrypted', false).fill).toBe('#c7b5ff');
         expect(paint('active', false)).not.toEqual(paint('encrypted', false));
     });

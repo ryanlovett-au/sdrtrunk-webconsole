@@ -63,8 +63,11 @@ const DARK: Palette = {
     logBackground: 0x1e2a3a,
 };
 
-/** A call in the clear */
+/** A call in the clear: the orange of borders and tints */
 const RECEIVE = 0xff9447;
+
+/** How much lighter than RECEIVE a card with a call in the clear is, so that its text reads easily */
+const ACTIVE_LIGHTER = 0.3;
 
 /** Talkgroup colours in the activity log, for talkgroups without a colour of their own in sdrtrunk */
 const DEFAULTS = [0xff9447, 0x6cb4ff, 0x3fd6a6, 0xf5d547, 0xd9a8ff, 0x8edb6b, 0xffbf5e, 0x9ccbff];
@@ -113,7 +116,7 @@ function compute(base: number, state: Look, dark: boolean): Paint {
 
     switch (state) {
         case 'active':
-            return colors(base, border, p.activeText, p.activeSecondary);
+            return colors(mix(base, 0xffffff, ACTIVE_LIGHTER), border, p.activeText, p.activeSecondary);
         case 'encrypted':
             return colors(p.encryptedFill, p.encryptedBorder, p.activeText, p.activeSecondary);
         case 'muted':
