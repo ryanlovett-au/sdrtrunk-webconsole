@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -110,6 +111,69 @@ class ImportConfigurationTest extends TestCase
 
         $this->assertCount(2, $this->changes());
         $this->assertNull($this->instance->refresh()->console_layout);
+    }
+
+    public function test_a_playlist_that_runs_programs_has_to_be_trusted(): void
+    {
+        $this->fakeSdrtrunk();
+        $xml = '<playlist version="4"><alias name="A"><action type="scriptAction" script="/bin/x"/></alias><alias name="B"><action><type>scriptAction</type></action><action type="beepAction"/></alias><stream type="openMHz" name="x"/></playlist>';
+        $component = $this->upload([
+            'manifest.json' => json_encode(['format' => 'sdrtrunk-configuration', 'formatVersion' => 1, 'playlists' => [['name' => 'default.xml']]]),
+            'playlists/default.xml' => $xml,
+        ]);
+
+        $component->assertSee('runs programs on the radio machine in 2 places')->assertSee('It sends calls to 1 streaming service')
+            ->set('token', 'admin-secret')->call('import')->assertHasErrors('allowScripts');
+        Http::assertNothingSent();
+
+        $component->set('allowScripts', true)->set('token', 'admin-secret')->call('import')->assertHasNoErrors()->assertSee('Added the playlist');
+        $this->upload()->assertDontSee('I trust these programs');
+    }
+
+    public function test_power_on_the_antenna_connector_is_never_changed(): void
+    {
+        $tuner = ['type' => 'networkTunerConfiguration', 'biasTEnabled' => false, 'bias_t_enabled' => false, 'gain' => 1];
+        $this->fakeSdrtrunk();
+        Http::swap(new Factory);
+        Http::fake([
+            self::API.'/auth/me' => Http::response(['permissions' => self::PERMISSIONS]),
+            self::API.'/playlists' => Http::response(['items' => []]),
+            self::API.'/playlists/*' => Http::response(['active' => 'x', 'started' => [], 'failed' => []], 201),
+            self::API.'/tuners' => Http::response(['items' => [['key' => 'net', 'name' => 'Network']]]),
+            self::API.'/tuners/net/configuration' => Http::response($tuner, 200, ['ETag' => '"v1"']),
+        ]);
+
+        $this->upload([
+            'manifest.json' => json_encode(['format' => 'sdrtrunk-configuration', 'formatVersion' => 1, 'playlists' => [['name' => 'default.xml']], 'tuners' => true]),
+            'playlists/default.xml' => self::XML,
+            'tuners/tuner_configuration.json' => json_encode(['tunerConfigurations' => [['biasTEnabled' => true, 'bias_t_enabled' => true, 'gain' => 9] + $tuner]]),
+        ])->set('token', 'admin-secret')->call('import')->assertHasNoErrors();
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT' && $request->data() == ['gain' => 9] + $tuner);
+    }
+
+    public function test_a_small_file_with_huge_playlists_is_refused(): void
+    {
+        $names = ['a.xml', 'b.xml', 'c.xml'];
+        $xml = '<playlist>'.str_repeat(' ', 8_000_000).'</playlist>';
+
+        $this->upload([
+            'manifest.json' => json_encode(['format' => 'sdrtrunk-configuration', 'formatVersion' => 1, 'playlists' => array_map(fn (string $name): array => ['name' => $name], $names)]),
+            ...array_combine(array_map(fn (string $name): string => 'playlists/'.$name, $names), array_fill(0, 3, $xml)),
+        ])->assertHasErrors('file')->assertSee('too large together');
+    }
+
+    public function test_a_file_that_was_not_imported_is_deleted_after_an_hour(): void
+    {
+        $this->travelBack();
+        $this->upload();
+        $files = fn (): array => FileUploadConfiguration::storage()->files(FileUploadConfiguration::path());
+        $this->artisan('uploads:clean')->assertSuccessful();
+        $this->assertNotEmpty($files());
+
+        $this->travel(61)->minutes();
+        $this->artisan('uploads:clean')->assertSuccessful();
+        $this->assertSame([], $files());
     }
 
     public function test_a_token_without_permission_changes_nothing(): void

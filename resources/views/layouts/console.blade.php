@@ -8,6 +8,6 @@
         {{ $slot }}
 
         @livewireScripts
-        @fluxScripts
+        @fluxScripts(['nonce' => Vite::cspNonce()])
     </body>
 </html>

@@ -44,6 +44,19 @@
                 @if ($selected)
                     <flux:input wire:model="name" :label="__('Name for the new playlist')" :description="__('Has :channels and :aliases.', ['channels' => trans_choice(':count channel|:count channels', $selected->channels), 'aliases' => trans_choice(':count alias|:count aliases', $selected->aliases)])" required />
 
+                    @if ($selected->scripts > 0)
+                        <flux:callout variant="danger" icon="exclamation-triangle" :heading="trans_choice('This playlist runs a program on the radio machine|This playlist runs programs on the radio machine in :count places', $selected->scripts, ['count' => $selected->scripts])" :text="__('This happens whenever certain talkgroups or radios are heard. Only import it if you know who made the file and what it runs.')" />
+                        <flux:field variant="inline">
+                            <flux:checkbox wire:model="allowScripts" />
+                            <flux:label>{{ __('I trust these programs') }}</flux:label>
+                            <flux:error name="allowScripts" />
+                        </flux:field>
+                    @endif
+
+                    @if ($selected->streams > 0)
+                        <flux:callout icon="signal" :text="trans_choice('It sends calls to :count streaming service, which starts right away if it is turned on in the playlist.|It sends calls to :count streaming services, which start right away if they are turned on in the playlist.', $selected->streams, ['count' => $selected->streams])" />
+                    @endif
+
                     @if ($this->export->tuners !== [])
                         <flux:checkbox wire:model="withTuners" :label="__('Tuner settings')" :description="__(':types. Applied when sdrtrunk has one tuner of the same type. Its frequency correction and bias-T stay as they are.', ['types' => collect($this->export->tuners)->map(fn ($tuner) => \App\Actions\Instances\ImportConfiguration::tunerLabel((string) ($tuner['type'] ?? '')))->unique()->implode(', ')])" />
                     @endif

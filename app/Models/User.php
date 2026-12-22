@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Role;
+use App\Notifications\ResetPassword;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -69,6 +70,14 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function consoleSettings(bool $phone): ?array
     {
         return $phone ? ($this->console_phone_settings ?? $this->console_settings) : $this->console_settings;
+    }
+
+    /**
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $this->notify(new ResetPassword($token));
     }
 
     /**

@@ -98,6 +98,12 @@ class Profile extends Component
             return;
         }
 
+        if (! RateLimiter::attempt('verification-email:'.$user->id, 3, fn (): bool => true)) {
+            Flux::toast(variant: 'warning', text: __('An email was sent already. Wait a minute before asking for another.'));
+
+            return;
+        }
+
         $user->sendEmailVerificationNotification();
 
         Flux::toast(text: __('A new verification link has been sent to your email address.'));

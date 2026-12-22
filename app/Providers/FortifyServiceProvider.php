@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Http\Responses\PasswordResetLinkRequested;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -10,6 +11,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
 
 class FortifyServiceProvider extends ServiceProvider
@@ -19,7 +21,7 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(FailedPasswordResetLinkRequestResponse::class, PasswordResetLinkRequested::class);
     }
 
     /**
@@ -69,14 +71,31 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
+        // Every route of Fortify, of which some have no limit of their own
+        RateLimiter::for('fortify', fn (Request $request) => match ($request->route()?->getName()) {
+            'password.email' => [
+                Limit::perMinute(5)->by('minute|'.$request->ip()),
+                Limit::perHour(30)->by('hour|'.$request->ip()),
+            ],
+            'password.update' => Limit::perMinute(10)->by('reset|'.$request->ip()),
+            default => Limit::none(),
         });
+
+        // Only who has the password gets this far, so few guesses in all are enough
+        RateLimiter::for('two-factor', fn (Request $request): array => [
+            Limit::perMinute(5)->by('minute|'.$request->session()->get('login.id')),
+            Limit::perHour(20)->by('hour|'.$request->session()->get('login.id')),
+        ]);
 
         RateLimiter::for('login', function (Request $request) {
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return [
+                Limit::perMinute(5)->by($throttleKey),
+                // One address that tries many accounts
+                Limit::perMinute(20)->by('minute|'.$request->ip()),
+                Limit::perHour(200)->by('hour|'.$request->ip()),
+            ];
         });
 
         RateLimiter::for('passkeys', function (Request $request) {

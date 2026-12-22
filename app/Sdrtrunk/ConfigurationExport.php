@@ -14,7 +14,13 @@ readonly class ConfigurationExport
 
     private const int FORMAT_VERSION = 1;
 
+    /** The type of an alias action that runs a program */
+    private const string SCRIPT_ACTION = 'scriptAction';
+
     private const int MAX_PLAYLIST_BYTES = 16 * 1024 * 1024;
+
+    /** Of all playlists together, which are in memory at once */
+    private const int MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
     private const int MAX_JSON_BYTES = 8 * 1024 * 1024;
 
@@ -63,18 +69,25 @@ readonly class ConfigurationExport
 
         $playlists = [];
         $current = null;
+        $bytes = 0;
 
         foreach (array_slice(self::objects($manifest['playlists'] ?? null), 0, self::MAX_PLAYLISTS) as $entry) {
             $file = (string) ($entry['name'] ?? '');
             $xml = self::read($zip, 'playlists/'.$file, self::MAX_PLAYLIST_BYTES)
                 ?? throw new InvalidExportException(__('The file is damaged: the playlist :name is missing.', ['name' => $file]));
 
-            $name = (string) preg_replace('/\.xml$/i', '', $file);
-            [$channels, $aliases] = self::count($xml, $name);
+            $bytes += strlen($xml);
 
-            $playlists[$name] = new ExportedPlaylist($name, $xml, $channels, $aliases, self::layout(
+            if ($bytes > self::MAX_TOTAL_BYTES) {
+                throw new InvalidExportException(__('The playlists in this file are too large together.'));
+            }
+
+            $name = (string) preg_replace('/\.xml$/i', '', $file);
+            $counts = self::count($xml, $name);
+
+            $playlists[$name] = new ExportedPlaylist($name, $xml, $counts['channel'], $counts['alias'], self::layout(
                 ($entry['consoleLayout'] ?? false) ? self::json($zip, "playlists/{$name}.console.json") : [],
-            ));
+            ), $counts['script'], $counts['stream']);
 
             if ($file === ($manifest['currentPlaylist'] ?? null)) {
                 $current = $name;
@@ -91,13 +104,13 @@ readonly class ConfigurationExport
     }
 
     /**
-     * The number of channels and of aliases in a playlist file.
+     * The number of channels, aliases, scripts and streams in a playlist file.
      *
-     * @return array{int, int}
+     * @return array{channel: int, alias: int, script: int, stream: int}
      */
     private static function count(string $xml, string $name): array
     {
-        $counts = ['channel' => 0, 'alias' => 0];
+        $counts = ['channel' => 0, 'alias' => 0, 'script' => 0, 'stream' => 0];
         $isPlaylist = false;
         $errors = libxml_use_internal_errors(true);
 
@@ -107,12 +120,21 @@ readonly class ConfigurationExport
             if ($reader instanceof XMLReader) {
                 while ($reader->read()) {
                     if ($reader->nodeType !== XMLReader::ELEMENT) {
+                        // sdrtrunk's XML library takes the type as an element too
+                        $counts['script'] += (int) (trim($reader->value) === self::SCRIPT_ACTION);
+
                         continue;
                     }
 
+                    while ($reader->moveToNextAttribute()) {
+                        $counts['script'] += (int) (trim($reader->value) === self::SCRIPT_ACTION);
+                    }
+
+                    $reader->moveToElement();
+
                     if ($reader->depth === 0) {
                         $isPlaylist = $reader->localName === 'playlist';
-                    } elseif ($reader->depth === 1 && isset($counts[$reader->localName])) {
+                    } elseif ($reader->depth === 1 && in_array($reader->localName, ['channel', 'alias', 'stream'], true)) {
                         $counts[$reader->localName]++;
                     }
                 }
@@ -126,7 +148,7 @@ readonly class ConfigurationExport
             libxml_use_internal_errors($errors);
         }
 
-        return [$counts['channel'], $counts['alias']];
+        return $counts;
     }
 
     /**

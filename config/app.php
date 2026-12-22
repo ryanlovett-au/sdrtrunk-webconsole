@@ -54,6 +54,10 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Whether browsers block what the Content-Security-Policy of App\Http\Middleware\AddSecurityHeaders doesn't allow,
+    // or only mention it in their console
+    'csp_enforced' => (bool) env('CSP_ENFORCED', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

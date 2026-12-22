@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -42,6 +43,13 @@ class AcceptInvitation extends Component
      */
     public function accept(): void
     {
+        // Checking a password against the known breached ones takes a request to another server
+        if (! RateLimiter::attempt('accept-invitation:'.request()->ip(), 10, fn (): bool => true)) {
+            $this->addError('email', __('Too many attempts. Try again in a minute.'));
+
+            return;
+        }
+
         $this->validate([
             'email' => ['required', 'string', 'email'],
             'password' => $this->passwordRules(),

@@ -208,17 +208,26 @@ class ConsoleServer
             return;
         }
 
+        // Another site's page must not be able to use the browser of a signed-in operator. Those attempts are not
+        // counted, or the page could use up the operator's own.
+        if ($request->getUri()->getPath() !== self::PATH) {
+            $this->refuse($connection, 404, 'Not Found');
+
+            return;
+        }
+
+        if (! hash_equals($this->origin, $request->getHeaderLine('Origin'))) {
+            $this->refuse($connection, 403, 'Forbidden');
+
+            return;
+        }
+
         $address = $this->remoteAddress($connection, $request);
         $this->handshakes[$address] = ($this->handshakes[$address] ?? 0) + 1;
         $this->waiting[spl_object_id($connection)] = $address;
 
         if ($this->handshakes[$address] > self::HANDSHAKES_PER_MINUTE || count(array_keys($this->waiting, $address, true)) > self::MAX_WAITING_PER_ADDRESS) {
             $this->refuse($connection, 429, 'Too Many Requests');
-        } elseif ($request->getUri()->getPath() !== self::PATH) {
-            $this->refuse($connection, 404, 'Not Found');
-        } elseif (! hash_equals($this->origin, $request->getHeaderLine('Origin'))) {
-            // Another site's page must not be able to use the browser of a signed-in operator
-            $this->refuse($connection, 403, 'Forbidden');
         } else {
             $response = $this->negotiator->handshake($request);
             $connection->write(Message::toString($response));

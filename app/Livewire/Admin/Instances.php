@@ -97,16 +97,19 @@ class Instances extends Component
         $this->radioSystem = trim($this->radioSystem);
         $this->testError = null;
 
+        $instance = $this->editingId === null ? new Instance : Instance::findOrFail($this->editingId);
+
         $this->validate([
             'name' => ['required', 'string', 'max:255'],
             'radioSystem' => ['nullable', 'string', 'max:255'],
             'url' => ['required', 'string', 'max:255', 'url:http,https', 'regex:#^https?://[^/?\#@]+$#i'],
-            'token' => [$this->editingId === null ? 'required' : 'nullable', 'string', 'max:1000'],
+            // The stored token is never sent to another address than the one it was entered for
+            'token' => [$instance->url === $this->url ? 'nullable' : 'required', 'string', 'max:1000'],
         ], [
+            'token.required' => $this->editingId === null ? __('Enter the API token.') : __('Enter the token again, because the address changed.'),
             'url.regex' => __('Enter only the address and port, for example http://10.0.0.5:8080.'),
         ]);
 
-        $instance = $this->editingId === null ? new Instance : Instance::findOrFail($this->editingId);
         $token = $this->token !== '' ? $this->token : $instance->api_token;
 
         if (! $withoutTest) {

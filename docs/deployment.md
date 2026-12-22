@@ -1,7 +1,7 @@
 # Deployment
 
 The production target is a private VPS managed by Laravel Forge: nginx, PHP-FPM, MySQL, Redis and supervisor.
-It runs at https://sdr.pixelated.cloud. Every push to `main` is deployed.
+Every push to `main` is deployed, so whoever can push to it can run code on the server.
 
 ## Server
 
@@ -21,12 +21,15 @@ Start from `.env.example` and set at least:
 | `APP_DEBUG` | `false` |
 | `APP_URL` | `https://<your domain>` |
 | `DB_CONNECTION` | `mysql`, with `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` from the Forge database |
+| `LOG_LEVEL` | `warning` |
+| `CSP_ENFORCED` | `false` at first: browsers only mention in their console what the Content-Security-Policy would block. `true` once nothing is mentioned any more. |
 | `SESSION_DRIVER` | `redis` |
+| `SESSION_SECURE_COOKIE` | `true` |
 | `CACHE_STORE` | `redis` |
 | `QUEUE_CONNECTION` | `redis` |
 | `REDIS_CLIENT` | `phpredis` |
 | `RELAY_PUBLIC_URL` | empty, so that browsers use `/console` on `APP_URL` (see nginx below) |
-| `RELAY_LISTEN` | `127.0.0.1:6006` unless another app on the server uses that port, as OMS does. Any free port will do; use the same one in nginx. |
+| `RELAY_LISTEN` | `127.0.0.1:6006` unless another app on the server uses that port. Any free port will do; use the same one in nginx. |
 | `MAIL_MAILER` | `resend` |
 | `RESEND_API_KEY` | a sending-access API key from the Resend dashboard |
 | `MAIL_FROM_ADDRESS` | an address on a domain verified in Resend, e.g. `noreply@<your domain>` |
@@ -91,16 +94,16 @@ Further users are invited from **Administration → Users**. Invitation links la
 
 | Process | Command |
 |---|---|
-| Scheduler | Forge scheduler (`php artisan schedule:run` every minute). Only collects Horizon's graphs. |
-| Horizon | Forge daemon: `php artisan horizon`. Runs the queued jobs; admins can see it at `/horizon`. |
+| Scheduler | Forge scheduler (`php artisan schedule:run` every minute). Collects Horizon's graphs, and deletes uploaded files that were left behind. |
+| Horizon | Forge daemon: `php artisan horizon`. Runs the queued jobs, among them the password-reset emails; admins can see it at `/horizon`. |
 | Relay | Forge daemon: `php artisan console:relay`. Without it the consoles stay on "Connecting…". |
 
 Reverb is not needed: nothing uses it yet.
 
 ## nginx
 
-The relay listens on `127.0.0.1:6006`, or on what `RELAY_LISTEN` says, and nginx terminates TLS for it. Add to the site's nginx configuration, as
-OMS does for its device socket:
+The relay listens on `127.0.0.1:6006`, or on what `RELAY_LISTEN` says, and nginx terminates TLS for it. Add to the site's
+nginx configuration:
 
 ```nginx
 # Operator consoles
@@ -119,9 +122,9 @@ location = /console {
 }
 ```
 
-To check it, open https://sdr.pixelated.cloud/console in a browser. The relay's empty answer (403) is right; a 404 page of
-the app means that nginx doesn't pass the path on, 502 that the relay isn't running, and 401 that another app such as
-OMS has the port.
+To check it, open https://&lt;your domain&gt;/console in a browser. The relay's empty answer (403) is right; a 404 page of
+the app means that nginx doesn't pass the path on, 502 that the relay isn't running, and 401 that another app
+has the port.
 
 ## Link to sdrtrunk
 

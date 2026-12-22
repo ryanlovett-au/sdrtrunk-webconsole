@@ -88,7 +88,7 @@ operator, and several calls mixed at the same time.
 
 ### What we take from OMS
 
-OMS (`~/Code/General/oms`) already runs this kind of daemon for its device agents. We copy, adapting names:
+OMS, another app of the same author, already runs this kind of daemon for its device agents. We copy, adapting names:
 
 - `app/Console/Commands/WebSocketServer.php`: raw ReactPHP socket server, RFC 6455 handshake via `ServerNegotiator`,
   `MessageBuffer` frame parsing, ping/pong handling. Used for `/console`.

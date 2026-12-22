@@ -38,6 +38,9 @@ class ImportConfiguration extends Component
 
     public bool $withLayout = true;
 
+    /** Has to be chosen for a playlist that runs programs on the radio machine */
+    public bool $allowScripts = false;
+
     /** Used for one import and never stored */
     public string $token = '';
 
@@ -64,7 +67,7 @@ class ImportConfiguration extends Component
     public function updatedFile(): void
     {
         $this->resetValidation();
-        $this->reset('playlist', 'name', 'withTuners', 'withLayout', 'importError', 'steps');
+        $this->reset('playlist', 'name', 'withTuners', 'withLayout', 'allowScripts', 'importError', 'steps');
         $this->validate(['file' => ['required', 'file', 'max:12288']]);
 
         try {
@@ -84,6 +87,7 @@ class ImportConfiguration extends Component
     {
         // The other sdrtrunk usually has a playlist with the same name, such as "default"
         $this->name = trim($this->playlist.' '.now()->toDateString());
+        $this->allowScripts = false;
     }
 
     /**
@@ -135,6 +139,10 @@ class ImportConfiguration extends Component
 
         $playlist = $export->playlists[$this->playlist];
 
+        if ($playlist->scripts > 0) {
+            $this->validate(['allowScripts' => ['accepted']], ['allowScripts.accepted' => __('Confirm that you trust these programs.')]);
+        }
+
         try {
             $this->steps = $action->import(
                 $this->instance,
@@ -164,7 +172,8 @@ class ImportConfiguration extends Component
     }
 
     /**
-     * The file can hold the passwords of streaming services, so it isn't left for the daily cleanup.
+     * The file can hold the passwords of streaming services, so it is removed as soon as it was
+     * imported. A file that isn't imported in the end is removed by uploads:clean.
      */
     private function removeFile(): void
     {

@@ -126,6 +126,8 @@ class ImportConfiguration
             array_intersect_key($settings, $tuner['configuration']),
             array_flip(self::KEPT_TUNER_SETTINGS),
         );
+        // It goes by several names, such as biasTEnabled
+        $changes = array_filter($changes, fn (string $setting): bool => stripos($setting, 'bias') === false, ARRAY_FILTER_USE_KEY);
 
         try {
             $client->configureTuner($key, [...$tuner['configuration'], ...$changes], $tuner['version']);

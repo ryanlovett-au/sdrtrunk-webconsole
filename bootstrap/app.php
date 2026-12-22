@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnsureUserCanSignIn;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -15,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Only the host of APP_URL. The host of a request ends up in links, also in those that are emailed.
         $middleware->trustHosts(subdomains: false);
+
+        $middleware->append(AddSecurityHeaders::class);
 
         // A new password ends every other session of the user
         $middleware->authenticateSessions();

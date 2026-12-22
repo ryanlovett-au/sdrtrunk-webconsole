@@ -110,6 +110,14 @@ class AcceptInvitationTest extends TestCase
         $this->assertRefused($user, $this->invitationToken($user));
     }
 
+    public function test_tokens_can_not_be_guessed_quickly(): void
+    {
+        $component = Livewire::test(AcceptInvitation::class, ['token' => 'guess'])->set('email', 'nobody@example.com')->set('password', 'new-password')->set('password_confirmation', 'new-password');
+        array_map(fn () => $component->call('accept')->assertHasErrors(['email' => 'This invitation link is invalid or has expired. Ask an administrator to send a new one.']), range(1, 10));
+
+        $component->call('accept')->assertHasErrors(['email' => 'Too many attempts. Try again in a minute.']);
+    }
+
     private function assertRefused(User $user, string $token): void
     {
         $password = $user->password;

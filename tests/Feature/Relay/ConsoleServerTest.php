@@ -246,6 +246,17 @@ class ConsoleServerTest extends TestCase
         $this->assertSame(7, $this->switchboard->clients()[0]->userId);
     }
 
+    public function test_attempts_from_another_site_do_not_use_up_those_of_the_operator(): void
+    {
+        $answers = array_map(fn (): object => $this->rawConnect(origin: 'https://evil.test'), range(1, 61));
+        $this->runUntil(fn (): bool => ! in_array(false, array_column($answers, 'closed'), true));
+        $this->assertStringContainsString('403 Forbidden', $answers[60]->received);
+
+        $own = $this->rawConnect();
+        $this->runUntil(fn (): bool => $own->received !== '');
+        $this->assertStringContainsString('101 Switching Protocols', $own->received);
+    }
+
     public function test_only_so_many_connections_of_one_address_can_wait_to_sign_in(): void
     {
         $answers = array_map(fn (): object => $this->rawConnect(address: '2001:db8:1:2::'.dechex(random_int(1, 65535))), range(1, 21));
@@ -270,7 +281,7 @@ class ConsoleServerTest extends TestCase
      *
      * @return object{received: string, closed: bool}
      */
-    private function rawConnect(string $data = '', string $address = '192.0.2.1'): object
+    private function rawConnect(string $data = '', string $address = '192.0.2.1', string $origin = self::ORIGIN): object
     {
         $state = new class
         {
@@ -280,7 +291,7 @@ class ConsoleServerTest extends TestCase
         };
 
         (new SocketConnector([], $this->loop))->connect((string) preg_replace('#^ws://|/console$#', '', $this->server->url()))->then(
-            function (ConnectionInterface $connection) use ($state, $data, $address): void {
+            function (ConnectionInterface $connection) use ($state, $data, $address, $origin): void {
                 $connection->on('data', function (string $received) use ($state, $connection, &$data): void {
                     $state->received .= $received;
                     $connection->write($data);
@@ -291,7 +302,7 @@ class ConsoleServerTest extends TestCase
                 });
                 $connection->write(implode("\r\n", [
                     'GET /console HTTP/1.1', 'Host: console.test', 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13',
-                    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Origin: '.self::ORIGIN, 'X-Real-IP: '.$address, '', '',
+                    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Origin: '.$origin, 'X-Real-IP: '.$address, '', '',
                 ]));
             },
         );

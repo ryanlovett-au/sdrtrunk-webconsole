@@ -116,6 +116,23 @@ class InstancesTest extends TestCase
         $this->assertSame('original', $instance->api_token);
     }
 
+    public function test_the_stored_token_is_not_sent_to_another_address(): void
+    {
+        $this->actingAsAdmin();
+        $this->relay->shouldReceive('instancesChanged')->once();
+        Http::fake();
+        $instance = Instance::factory()->create(['url' => 'http://10.0.0.5:8080', 'api_token' => 'original']);
+
+        $component = Livewire::test(Instances::class)->call('edit', $instance->id)->set('url', 'http://10.0.0.6:8080');
+        $component->call('save')->assertHasErrors('token')->assertSee('Enter the token again, because the address changed.');
+        $component->call('save', true)->assertHasErrors('token');
+        Http::assertNothingSent();
+        $this->assertSame('http://10.0.0.5:8080', $instance->refresh()->url);
+
+        $component->set('token', 'new')->call('save', true)->assertHasNoErrors();
+        $this->assertSame(['http://10.0.0.6:8080', 'new'], [$instance->refresh()->url, $instance->api_token]);
+    }
+
     public function test_a_radio_system_is_spelled_as_it_already_is(): void
     {
         $this->actingAsAdmin();

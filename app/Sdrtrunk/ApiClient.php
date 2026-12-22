@@ -14,6 +14,9 @@ class ApiClient
 {
     public const string BASE_PATH = '/api/v1';
 
+    /** Far more than any playlist has. Something that isn't sdrtrunk could go on forever. */
+    private const int MAX_ALIASES = 100_000;
+
     private const int PAGE_SIZE = 500;
 
     public function __construct(
@@ -78,7 +81,7 @@ class ApiClient
 
             $previous = $cursor;
             $cursor = $page['nextCursor'] ?? null;
-        } while ($cursor !== null && $cursor !== $previous);
+        } while ($cursor !== null && $cursor !== $previous && count($aliases) < self::MAX_ALIASES);
 
         return $aliases;
     }
