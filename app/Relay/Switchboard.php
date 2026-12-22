@@ -12,6 +12,9 @@ use SplObjectStorage;
  *
  * Everything is in memory: nothing here uses the database or Redis.
  *
+ * A call in the clear on a talkgroup that is normally encrypted raises a clear audio alert (clear_alert), see
+ * {@see EncryptionHistory}.
+ *
  * @phpstan-type CallView array{id: int, instance_id: string, talkgroup_ids: list<string>, active: bool, started_at: int, duration_ms: int, frequency: int|null, to: array{value: int|null, ...}, ...}
  */
 class Switchboard
@@ -53,12 +56,26 @@ class Switchboard
 
     private bool $audioWanted = false;
 
+    /** @var array<int, true> calls that raised a clear audio alert, by id */
+    private array $clearAlerts = [];
+
+    /** @var array<int, true> calls that the encryption history has, by id */
+    private array $recorded = [];
+
+    private readonly EncryptionHistory $encryption;
+
     /**
      * @param  Closure(bool): void|null  $onAudioWanted  told when the first listener arrives and the last one leaves
      */
-    public function __construct(private readonly ?Closure $onAudioWanted = null)
+    public function __construct(private readonly ?Closure $onAudioWanted = null, ?EncryptionHistory $encryption = null)
     {
         $this->clients = new SplObjectStorage;
+        $this->encryption = $encryption ?? new EncryptionHistory;
+    }
+
+    public function encryption(): EncryptionHistory
+    {
+        return $this->encryption;
     }
 
     /*
@@ -315,6 +332,18 @@ class Switchboard
 
         $id = $this->activeIds[$instanceId][$call->key] ??= ++$this->lastCallId;
         $view = $this->view($id, $instanceId, $call);
+
+        // sdrtrunk only reports a call in the clear when there is audio to play
+        if ($call->active && ! $call->encrypted && ! isset($this->calls[$id]) && array_any($view['talkgroup_ids'], $this->encryption->isNormallyEncrypted(...))) {
+            $this->clearAlerts[$id] = true;
+        }
+
+        if (! $call->active && ! isset($this->recorded[$id])) {
+            $this->recorded[$id] = true;
+            array_map(fn (string $talkgroupId) => $this->encryption->record($talkgroupId, $call->encrypted), $view['talkgroup_ids']);
+        }
+
+        $view['clear_alert'] = isset($this->clearAlerts[$id]);
         $this->calls[$id] = $view;
 
         if (! $call->active) {
@@ -377,7 +406,7 @@ class Switchboard
             return;
         }
 
-        unset($this->activeIds[$instanceId][$key], $this->calls[$id]);
+        unset($this->activeIds[$instanceId][$key], $this->calls[$id], $this->clearAlerts[$id], $this->recorded[$id]);
         $message = $this->encode(['type' => 'call_removed', 'id' => $id]);
 
         foreach ($this->clients() as $client) {
@@ -467,7 +496,7 @@ class Switchboard
             }
 
             if (! $call['active']) {
-                unset($this->calls[$id]);
+                unset($this->calls[$id], $this->clearAlerts[$id], $this->recorded[$id]);
                 $excess--;
             }
         }

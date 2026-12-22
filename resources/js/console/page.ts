@@ -1,7 +1,7 @@
 import { AudioEngine } from './audio';
 import { Board, type Card, type Group, isLive, talker } from './board';
 import { CHANNEL_LABELS, channelDetails, channelState, channelTitle } from './channels';
-import { ink, type Look, paint } from './colors';
+import { CLEAR_ALERT, CLEAR_ALERT_FILL, hex, ink, type Look, paint } from './colors';
 import { Connection, relayAddress } from './connection';
 import { type DraftColumn, LayoutEditor } from './editor';
 import type { MixerLevels } from './mixer.worklet';
@@ -13,9 +13,15 @@ const LABELS: Record<Look, string> = {
     active: 'RX',
     muted: 'RX MUTED',
     encrypted: 'ENCRYPTED',
+    clear: 'CLEAR',
     hang: 'HANG',
     'hang-encrypted': 'HANG',
+    'hang-clear': 'HANG',
 };
+
+/** Calls whose clear audio alert was played, or that were going on already, so that it plays once per call */
+const alerted = new Set<number>();
+const ALERTED_KEPT = 500;
 
 /** Groups with more cards than this are given another column, as far as there is room */
 const CARDS_PER_COLUMN = 10;
@@ -187,12 +193,14 @@ export function radioConsole(config: ConsoleConfig) {
                     this.subscribe();
                     break;
                 case 'calls':
+                    message.calls.forEach((call) => this.alerted(call));
                     this.board.setCalls(message.calls);
                     this.updateGains();
                     break;
                 case 'call':
                     this.board.updateCall(message.call);
                     this.updateSound(message.call);
+                    this.alertClearAudio(message.call);
                     break;
                 case 'call_removed':
                     this.board.removeCall(message.id);
@@ -342,6 +350,31 @@ export function radioConsole(config: ConsoleConfig) {
             const inGroup = group ?? this.board.groupOf(card);
 
             return this.settingsOf(card).muted || (inGroup !== undefined && this.isGroupMuted(inGroup));
+        },
+
+        /** Whether the clear audio alert of a call was played already, and from now on it was. */
+        alerted(call: Call): boolean {
+            if (alerted.has(call.id)) {
+                return true;
+            }
+
+            alerted.add(call.id);
+
+            if (alerted.size > ALERTED_KEPT) {
+                alerted.delete(alerted.values().next().value as number);
+            }
+
+            return false;
+        },
+
+        /** Even when its card is muted, as in sdrtrunk's desktop console. */
+        alertClearAudio(call: Call) {
+            const card = this.board.cardsOf(call)[0];
+
+            if (call.clear_alert && call.active && card && !this.alerted(call) && this.soundOn) {
+                const { pan } = this.settingsOf(card);
+                audio.alert(pan !== 'right', pan !== 'left');
+            }
         },
 
         /** Applies the settings of its card to a call, or lets it finish. */
@@ -597,6 +630,11 @@ export function radioConsole(config: ConsoleConfig) {
         /** The dot and status of a row in a collapsed group's summary, coloured as its card */
         summaryStyle(card: Card): string {
             const look = this.look(card);
+
+            if (look === 'clear' || look === 'hang-clear') {
+                return `--dot: ${hex(CLEAR_ALERT)}; --dot-border: ${hex(CLEAR_ALERT)}; --status-fill: ${hex(CLEAR_ALERT_FILL)}; --status-border: ${hex(CLEAR_ALERT_FILL)}; --status-text: #ffffff`;
+            }
+
             const status = paint(look, this.dark);
             const dot = paint(look === 'encrypted' || look === 'hang-encrypted' ? 'encrypted' : 'active', this.dark);
 
@@ -647,6 +685,10 @@ export function radioConsole(config: ConsoleConfig) {
         logStatus(call: Call): string {
             if (call.encrypted) {
                 return 'ENCRYPTED';
+            }
+
+            if (call.clear_alert) {
+                return 'CLEAR';
             }
 
             if (call.active) {

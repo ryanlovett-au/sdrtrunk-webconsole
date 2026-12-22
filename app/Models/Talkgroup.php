@@ -23,6 +23,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $icon
  * @property list<array<string, mixed>> $identifiers
  * @property string $numbers
+ * @property bool $normally_encrypted
+ * @property int $encrypted_streak
+ * @property int $clear_streak
+ * @property int $encryption_observed_at
  * @property Carbon|null $removed_at
  */
 class Talkgroup extends Model
@@ -44,6 +48,10 @@ class Talkgroup extends Model
             'alias_id' => 'integer',
             'identifiers' => 'array',
             'removed_at' => 'datetime',
+            'normally_encrypted' => 'boolean',
+            'encrypted_streak' => 'integer',
+            'clear_streak' => 'integer',
+            'encryption_observed_at' => 'integer',
         ];
     }
 

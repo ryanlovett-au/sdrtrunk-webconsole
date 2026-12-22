@@ -15,6 +15,8 @@ export interface Call {
     started_at: number;
     duration_ms: number;
     encrypted: boolean;
+    /** In the clear on a talkgroup that is normally encrypted: an encryption slip */
+    clear_alert: boolean;
     to: Party;
     patched: number[];
     from: Party;

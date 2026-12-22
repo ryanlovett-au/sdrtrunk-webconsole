@@ -197,11 +197,11 @@ export class Board {
             }
 
             this.stopHang(id);
-            card.state = current.encrypted ? 'encrypted' : 'active';
+            card.state = current.encrypted ? 'encrypted' : current.clear_alert ? 'clear' : 'active';
             card.talker = talker(current);
             card.site = current.site ?? '';
         } else if (hang && isLive(card)) {
-            card.state = card.state === 'encrypted' ? 'hang-encrypted' : 'hang';
+            card.state = card.state === 'encrypted' ? 'hang-encrypted' : card.state === 'clear' ? 'hang-clear' : 'hang';
             this.hangTimers[id] = setTimeout(() => this.idle(id), HANG_MS);
         } else if (!(id in this.hangTimers)) {
             this.idle(id);
@@ -225,7 +225,7 @@ export class Board {
 
 /** Receiving right now, as opposed to idle or just finished. */
 export function isLive(card: Card): boolean {
-    return card.state === 'active' || card.state === 'encrypted';
+    return card.state === 'active' || card.state === 'encrypted' || card.state === 'clear';
 }
 
 export function talker(call: Call): string {

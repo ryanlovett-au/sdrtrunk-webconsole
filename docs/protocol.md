@@ -57,6 +57,7 @@ Messages are JSON text with a `type`, except for audio, which is binary. Both si
     "started_at": 1797849194547,
     "duration_ms": 5696,
     "encrypted": false,
+    "clear_alert": false,
     "to": {"value": 101, "label": "00101", "alias": "Fire Dispatch"},
     "patched": [],
     "from": {"value": 5550001, "label": "5550001", "alias": "Engine 1"},
@@ -72,6 +73,10 @@ when the talkgroup isn't in the directory. `started_at` is in milliseconds, on t
 
 `encrypted` calls have no audio. sdrtrunk only tells that such a call goes on, so the relay ends it when it hasn't heard
 of it for 3 seconds.
+
+`clear_alert` is a call in the clear on a talkgroup that is normally encrypted: an encryption slip. The relay learns
+which talkgroups are normally encrypted from the calls that end: after 3 encrypted calls in a row, until 5 calls in a
+row are in the clear.
 
 The relay keeps the last 200 calls in memory. When it loses an sdrtrunk, it ends that sdrtrunk's calls, because it
 won't hear how they end.

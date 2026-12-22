@@ -4,6 +4,7 @@ namespace Tests\Feature\Relay;
 
 use App\Models\Talkgroup;
 use App\Relay\ConsoleClient;
+use App\Relay\EncryptionHistory;
 use App\Relay\Switchboard;
 use App\Relay\TalkgroupIndex;
 use App\Sdrtrunk\AudioPacket;
@@ -19,6 +20,14 @@ class SwitchboardTest extends TestCase
         parent::setUp();
 
         $this->switchboard = new Switchboard;
+        $this->connectHome();
+    }
+
+    /**
+     * Connects the sdrtrunk the tests use, with two talkgroups.
+     */
+    private function connectHome(): void
+    {
         $this->switchboard->setInstance('home', 'Home');
         $this->switchboard->setOnline('home', true);
         $this->switchboard->setIndex('home', new TalkgroupIndex([
@@ -119,6 +128,60 @@ class SwitchboardTest extends TestCase
         $this->assertCount(3, $connection->messages('call'));
         $this->reportEvent(['durationMs' => 5000], now: 7000);
         $this->assertSame([true, $calls[0]['id']], [$connection->messages('call')[3]['call']['active'], $connection->messages('call')[3]['call']['id']]);
+
+        // It is still one call for learning whether the talkgroup is normally encrypted
+        $this->switchboard->endQuietEncryptedCalls(10000);
+        $this->completeCall(2, 101, encrypted: true);
+        $this->assertFalse($this->switchboard->encryption()->isNormallyEncrypted('fire'));
+    }
+
+    public function test_a_call_in_the_clear_on_a_normally_encrypted_talkgroup_raises_an_alert(): void
+    {
+        $learned = [];
+        $this->switchboard = new Switchboard(encryption: new EncryptionHistory(function (string $id, array $history) use (&$learned): void {
+            $learned[] = [$id, $history['normally_encrypted'], $history['encrypted_streak'], $history['clear_streak']];
+        }));
+        $this->connectHome();
+        [, $connection] = $this->client(['fire', 'ems']);
+
+        $this->completeCall(1, 101, encrypted: true);
+        $this->completeCall(2, 101, encrypted: true);
+        $this->completeCall(3, 102);
+        $this->assertSame([], array_filter(array_column(array_column($connection->messages('call'), 'call'), 'clear_alert')));
+
+        $this->completeCall(4, 101, encrypted: true);
+        $this->completeCall(5, 101);
+        $this->completeCall(6, 102);
+
+        $alerts = array_map(fn (array $message): array => [$message['call']['to']['value'], $message['call']['active'], $message['call']['clear_alert']], array_slice($connection->messages('call'), -4));
+        $this->assertSame([[101, true, true], [101, false, true], [102, true, false], [102, false, false]], $alerts);
+        $this->assertSame([['fire', false, 1, 0], ['fire', false, 2, 0], ['ems', false, 0, 1], ['fire', true, 3, 0], ['fire', true, 0, 1], ['ems', false, 0, 2]], $learned);
+    }
+
+    public function test_a_talkgroup_is_only_forgotten_after_five_calls_in_the_clear(): void
+    {
+        $this->switchboard->encryption()->remember('fire', ['normally_encrypted' => true, 'encrypted_streak' => 3, 'clear_streak' => 0]);
+        [, $connection] = $this->client(['fire']);
+
+        foreach (range(1, 6) as $key) {
+            $this->completeCall($key, 101);
+        }
+
+        $starts = array_filter(array_column($connection->messages('call'), 'call'), fn (array $call): bool => $call['active']);
+        $this->assertSame([true, true, true, true, true, false], array_column($starts, 'clear_alert'));
+    }
+
+    public function test_what_was_learned_since_wins_over_what_was_kept(): void
+    {
+        $history = $this->switchboard->encryption();
+
+        foreach (range(1, 3) as $key) {
+            $this->completeCall($key, 101, encrypted: true);
+        }
+
+        $history->remember('fire', ['normally_encrypted' => false, 'encrypted_streak' => 0, 'clear_streak' => 5]);
+        $history->remember('ems', ['normally_encrypted' => true, 'encrypted_streak' => 9, 'clear_streak' => 0]);
+        $this->assertSame([true, true], [$history->isNormallyEncrypted('fire'), $history->isNormallyEncrypted('ems')]);
     }
 
     public function test_events_that_are_not_encrypted_calls_are_ignored(): void
@@ -284,6 +347,12 @@ class SwitchboardTest extends TestCase
 
         $this->assertCount(Switchboard::RECENT_CALLS, $calls);
         $this->assertTrue($calls[0]['active'], 'A long call is kept until it ends');
+    }
+
+    private function completeCall(int $key, int $talkgroup, bool $encrypted = false): void
+    {
+        $this->reportCall($key, $talkgroup, 'call.started', ['encrypted' => $encrypted]);
+        $this->reportCall($key, $talkgroup, 'call.ended', ['state' => 'COMPLETE', 'encrypted' => $encrypted]);
     }
 
     /**

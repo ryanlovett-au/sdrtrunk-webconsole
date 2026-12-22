@@ -10,6 +10,13 @@ const HEADER_BYTES = 8;
 /** The relay reports the end of a call just before it sends the last of its audio */
 const END_DELAY_MS = 500;
 
+/** The clear audio alert, as sdrtrunk's desktop console plays it: two rising tones, about -12 dBFS at their peak */
+const ALERT_TONES = [880, 1320];
+const ALERT_TONE_S = 0.12;
+const ALERT_GAP_S = 0.03;
+const ALERT_RAMP_S = 0.01;
+const ALERT_LEVEL = 0.25;
+
 /**
  * Plays the audio messages of the relay, see docs/protocol.md.
  */
@@ -74,6 +81,47 @@ export class AudioEngine {
 
     setVolume(volume: number): void {
         this.volume?.gain.setTargetAtTime(volume, this.volume.context.currentTime, 0.02);
+    }
+
+    /**
+     * Plays the clear audio alert on the speakers that are given, whatever the volume of the card. It follows only the
+     * overall volume.
+     */
+    alert(left: boolean, right: boolean): void {
+        if (!this.context || !this.volume || (!left && !right)) {
+            return;
+        }
+
+        const context = this.context;
+        const speakers = new ChannelMergerNode(context, { numberOfInputs: 2 });
+        speakers.connect(this.volume);
+
+        ALERT_TONES.forEach((frequency, index) => {
+            const start = context.currentTime + 0.02 + index * (ALERT_TONE_S + ALERT_GAP_S);
+            const end = start + ALERT_TONE_S;
+            const tone = new OscillatorNode(context, { frequency });
+            const envelope = new GainNode(context, { gain: 0 });
+            envelope.gain.setValueAtTime(0, start);
+            envelope.gain.linearRampToValueAtTime(ALERT_LEVEL, start + ALERT_RAMP_S);
+            envelope.gain.setValueAtTime(ALERT_LEVEL, end - ALERT_RAMP_S);
+            envelope.gain.linearRampToValueAtTime(0, end);
+            tone.connect(envelope);
+
+            if (left) {
+                envelope.connect(speakers, 0, 0);
+            }
+
+            if (right) {
+                envelope.connect(speakers, 0, 1);
+            }
+
+            tone.start(start);
+            tone.stop(end);
+
+            if (index === ALERT_TONES.length - 1) {
+                tone.onended = () => speakers.disconnect();
+            }
+        });
     }
 
     /** How loud a call is. Has to be known before its audio arrives. */

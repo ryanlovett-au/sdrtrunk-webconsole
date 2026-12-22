@@ -1,9 +1,10 @@
 /**
  * Card colours, as in sdrtrunk's desktop console (ConsoleCardColors). A card's colour says what is happening on it:
- * orange for a call in the clear, purple for an encrypted one. Talkgroups have colours of their own only in the
+ * orange for a call in the clear, purple for an encrypted one, and a red border for a call in the clear on a talkgroup that
+ * is normally encrypted (a clear audio alert). Talkgroups have colours of their own only in the
  * activity log. Every text colour keeps a contrast of at least 4.5:1 on its background.
  */
-export type CardState = 'idle' | 'active' | 'encrypted' | 'hang' | 'hang-encrypted';
+export type CardState = 'idle' | 'active' | 'encrypted' | 'clear' | 'hang' | 'hang-encrypted' | 'hang-clear';
 
 /** How a card looks: a call that isn't heard because the card is muted looks different */
 export type Look = CardState | 'muted';
@@ -63,6 +64,12 @@ const DARK: Palette = {
     logBackground: 0x1e2a3a,
 };
 
+/** A clear audio alert: the border of its card, and the tint of the card while it hangs */
+export const CLEAR_ALERT = 0xd92d20;
+
+/** A clear audio alert: the fill of its status, with white text */
+export const CLEAR_ALERT_FILL = 0xb42318;
+
 /** A call in the clear: the orange of borders and tints */
 const RECEIVE = 0xff9447;
 
@@ -119,6 +126,10 @@ function compute(base: number, state: Look, dark: boolean): Paint {
             return colors(mix(base, 0xffffff, ACTIVE_LIGHTER), border, p.activeText, p.activeSecondary);
         case 'encrypted':
             return colors(p.encryptedFill, p.encryptedBorder, p.activeText, p.activeSecondary);
+        case 'clear':
+            return colors(mix(base, 0xffffff, ACTIVE_LIGHTER), CLEAR_ALERT, p.activeText, p.activeSecondary);
+        case 'hang-clear':
+            return colors(tint(CLEAR_ALERT, p, p.hangTint), CLEAR_ALERT, p.tintText, p.tintSecondary);
         case 'muted':
             return colors(tint(base, p, p.mutedTint), border, p.tintText, p.tintSecondary);
         case 'hang':
@@ -201,6 +212,6 @@ function hash(text: string): number {
     return result;
 }
 
-function hex(color: number): string {
+export function hex(color: number): string {
     return `#${color.toString(16).padStart(6, '0')}`;
 }

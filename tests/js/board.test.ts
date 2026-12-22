@@ -14,6 +14,7 @@ const call = (id: number, talkgroups: string[], extra: Partial<Call> = {}): Call
     started_at: 0,
     duration_ms: 0,
     encrypted: false,
+    clear_alert: false,
     to: { value: 101, label: '00101', alias: null },
     patched: [],
     from: { value: 5, label: `radio ${id}`, alias: null },
@@ -93,6 +94,17 @@ describe('Board', () => {
 
         board.updateCall(call(2, ['fire'], { active: false, encrypted: true }));
         expect(card('fire').state).toBe('hang-encrypted');
+    });
+
+    it('shows a clear audio alert until the hang after the call', () => {
+        board.updateCall(call(1, ['fire'], { clear_alert: true }));
+        expect(card('fire').state).toBe('clear');
+
+        board.updateCall(call(1, ['fire'], { active: false, clear_alert: true }));
+        expect(card('fire').state).toBe('hang-clear');
+
+        vi.advanceTimersByTime(5000);
+        expect(card('fire').state).toBe('idle');
     });
 
     it('stays lit while another call to the same talkgroup continues', () => {

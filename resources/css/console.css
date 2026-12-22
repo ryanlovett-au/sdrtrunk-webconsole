@@ -571,6 +571,19 @@
     border-style: dashed;
 }
 
+/* A clear audio alert: a call in the clear on a talkgroup that is normally encrypted */
+.console-card[data-state='clear'] {
+    box-shadow:
+        0 0 0 1px var(--card-border),
+        0 0 0 4px rgb(217 45 32 / 0.25),
+        0 0 10px 4px rgb(217 45 32 / 0.2);
+}
+
+.console-card[data-state='clear'] .console-pill {
+    background: #b42318;
+    color: #ffffff;
+}
+
 .console-card[data-state='muted'] .console-pill,
 .console-card[data-state^='hang'] .console-pill {
     background: var(--console-pill-hang-bg);
@@ -1208,6 +1221,11 @@
 .console-log [data-status='ENCRYPTED'] {
     color: var(--console-log-encrypted);
     font-weight: 600;
+}
+
+.console-log [data-status='CLEAR'] {
+    color: #d92d20;
+    font-weight: 700;
 }
 
 @media (width < 800px) {

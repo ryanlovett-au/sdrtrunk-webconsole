@@ -3,6 +3,7 @@
 namespace App\Relay;
 
 use App\Enums\InstanceStatus;
+use App\Jobs\RecordEncryptionHistory;
 use App\Jobs\RecordInstanceStatus;
 use App\Jobs\SyncDirectory;
 use App\Models\Instance;
@@ -67,7 +68,7 @@ class Relay
         private readonly Connector $connector,
         private readonly Closure $log,
     ) {
-        $this->switchboard = new Switchboard($this->audioWanted(...));
+        $this->switchboard = new Switchboard($this->audioWanted(...), new EncryptionHistory($this->encryptionLearned(...)));
     }
 
     public function switchboard(): Switchboard
@@ -103,7 +104,13 @@ class Relay
 
             if (($this->syncedAt[$id] ?? null) !== $syncedAt) {
                 $this->syncedAt[$id] = $syncedAt;
-                $this->switchboard->setIndex($id, new TalkgroupIndex($instance->talkgroups()->current()->get()));
+                $talkgroups = $instance->talkgroups()->current()->get();
+
+                foreach ($talkgroups as $talkgroup) {
+                    $this->switchboard->encryption()->remember($talkgroup->id, $talkgroup->only(['normally_encrypted', 'encrypted_streak', 'clear_streak']));
+                }
+
+                $this->switchboard->setIndex($id, new TalkgroupIndex($talkgroups));
             }
         }
     }
@@ -208,6 +215,14 @@ class Relay
                 $this->switchboard->sendAudio();
             });
         }
+    }
+
+    /**
+     * @param  array{normally_encrypted: bool, encrypted_streak: int, clear_streak: int}  $history
+     */
+    private function encryptionLearned(string $talkgroupId, array $history): void
+    {
+        RecordEncryptionHistory::dispatch($talkgroupId, $history['normally_encrypted'], $history['encrypted_streak'], $history['clear_streak'], $this->milliseconds());
     }
 
     private function audioWanted(bool $wanted): void

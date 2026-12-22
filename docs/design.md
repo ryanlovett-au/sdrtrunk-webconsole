@@ -126,7 +126,7 @@ Instance (one sdrtrunk to connect to)
 |---|---|
 | `users` | starter kit columns, `role`, `activated_at` (set when the invitation is accepted), `disabled_at` |
 | `instances` | `id` (uuid7), `name`, `url`, `api_token` (encrypted), `enabled`, `status` (online / offline / rejected), `status_detail`, `last_seen_at`, `sdrtrunk_version` |
-| `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: the alias's talkgroups and ranges as sdrtrunk sends them), `numbers` (the same as text), `removed_at` |
+| `talkgroups` | `id` (uuid7), `instance_id`, `alias_id` (sdrtrunk's alias id), `alias_list`, `name`, `alias_group`, `color`, `icon`, `identifiers` (JSON: the alias's talkgroups and ranges as sdrtrunk sends them), `numbers` (the same as text), `removed_at`, `normally_encrypted`, `encrypted_streak`, `clear_streak`, `encryption_observed_at` (what the relay learned for the clear audio alert) |
 | `console_layouts` | `id`, `user_id`, `name`, `columns` (JSON: width of each column, in cards), `groups` (JSON: id, name, column, talkgroup ids) |
 
 - **Talkgroups are sdrtrunk aliases.** The directory is a copy of what `GET /api/v1/aliases` returns. sdrtrunk stores
@@ -297,8 +297,11 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 - **Gaps:** the activity log says how many times the sound of a call was interrupted in this browser. Without gaps, bad
   sound comes from further back: the radio signal, or sdrtrunk's decoding.
 - **Patches:** a call to patched talkgroups plays once, with the settings of the first of its cards that isn't muted.
-- **Clear audio alert:** learned per card from call metadata in the browser (3 consecutive encrypted calls, with an
-  Auto / Always / Never override). Not built yet.
+- **Clear audio alert:** a call in the clear on a talkgroup that is normally encrypted plays two rising tones (880 then
+  1320 Hz, 120 ms each, as on the desktop) once, on the speakers of its card even when the card is muted, and its card
+  gets a red border and a CLEAR status. The relay learns which talkgroups are normally encrypted, as the desktop console
+  does (3 encrypted calls in a row, forgotten after 5 in the clear), so that every browser agrees and nothing is lost
+  while no browser is open; a queued job keeps it in `talkgroups`. There is no Always / Never override yet.
 - HTTPS is required for AudioWorklet and WebCodecs; production is always TLS. `localhost` is the only plain-HTTP
   exception.
 
@@ -354,7 +357,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
 | 1 | Done. Connect to sdrtrunk: capture messages from a real one, `App\Sdrtrunk` client, admin instance pages with connection test, relay that stays connected and reconnects, directory sync, simulator. |
 | 2 | Done. Calls and metadata: talkgroup lookup, `/console` with ticket auth, console page showing a layout's cards lighting up, activity log, channel strip. `docs/protocol.md`. |
 | 3 | Done. Audio: packet batching, browser decoding, AudioWorklet mixer with gain / pan / mute, meters, jitter buffer. |
-| 4 | Done, except for the clear audio alert: layout editor, settings saved in the account, encrypted calls, desktop layout import. |
+| 4 | Done: clear audio alert, layout editor, settings saved in the account, encrypted calls, desktop layout import. |
 | 5 | Hardening: slow client handling, rate limits, reconnect behaviour, status page (connected clients, bandwidth, active calls), load test with the simulator, first production deploy. |
 
 ## 14. Roadmap
