@@ -16,6 +16,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Only the host of APP_URL. The host of a request ends up in links, also in those that are emailed.
         $middleware->trustHosts(subdomains: false);
 
+        // A new password ends every other session of the user
+        $middleware->authenticateSessions();
+
         $middleware->web(append: [
             EnsureUserCanSignIn::class,
         ]);

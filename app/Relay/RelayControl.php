@@ -36,11 +36,16 @@ class RelayControl
     }
 
     /**
-     * Tell the relay to end a user's console connections.
+     * Tell the relay to end a user's console connections, after the user was disabled or got a new password.
      */
     public function disconnectUser(User $user): void
     {
-        $this->publish(self::DISCONNECT_USER, ['user_id' => $user->id]);
+        try {
+            $this->publish(self::DISCONNECT_USER, ['user_id' => $user->id]);
+        } catch (Throwable $e) {
+            // The relay also checks its users every minute, so they are still cut off
+            report($e);
+        }
     }
 
     /**

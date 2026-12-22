@@ -158,7 +158,9 @@ Instance (one sdrtrunk to connect to)
   the instance (`console_layout`). The next sync links its cards to talkgroups by their signatures. Preferences in the
   zip belong to the other computer and are ignored.
 - **Changing sdrtrunk needs an admin token,** which is typed in for each import and never stored. The stored token can
-  only listen, so that a break-in at the public server doesn't give control over the radio.
+  listen and edit the active playlist, for the Talkgroups page. A break-in at the public server would therefore also
+  give control over the playlist, which includes aliases that run a program of the radio machine. A token without
+  `playlist.write` avoids that, at the cost of the Talkgroups page being read only.
 - Talkgroups without an alias are not in the directory in the first release (roadmap).
 
 ## 5. Connecting to sdrtrunk
@@ -237,6 +239,9 @@ One connection per instance is enough.
   one 20 ms Opus packet, 8 kHz mono, 16 kbps.
 - The relay subscribes to `audio.live` only while at least one operator is listening. sdrtrunk does not encode audio
   when nobody is subscribed.
+- Nothing that one sdrtrunk sends may end the relay, which serves all of them. An error while reading what arrived ends
+  only that connection, as does a message over 512 KB or more than 4 MB in 10 seconds; it is then tried again like any
+  lost connection. Texts and times are cut to what is reasonable, and an sdrtrunk has at most 500 calls going on.
 - sdrtrunk closes a client that falls too far behind with code 4008, and one whose token is no longer valid with
   4001. The relay reconnects after the first and marks the instance rejected after the second.
 

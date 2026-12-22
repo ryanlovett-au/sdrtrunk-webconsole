@@ -449,6 +449,37 @@ class SwitchboardTest extends TestCase
         $this->assertFalse(array_values($this->latestCalls($connection))[0]['active']);
     }
 
+    public function test_nonsense_from_sdrtrunk_does_not_get_in_the_way(): void
+    {
+        [, $connection] = $this->client([], allCalls: true);
+        $deep = json_decode(str_repeat('[', 500).str_repeat(']', 500), true);
+
+        $this->reportCall(1, 101, 'call.started', ['startMs' => PHP_INT_MAX, 'durationMs' => PHP_INT_MAX, 'system' => $deep, 'talkerAlias' => str_repeat('x', 5000)]);
+        $this->switchboard->channelData('home', ['type' => 'snapshot', 'statuses' => array_map(fn (int $key): array => ['channelName' => $deep] + $this->channel((string) $key, 'CONTROL'), range(1, 300))]);
+        $this->switchboard->channelData('home', ['type' => 'channel.status', 'status' => $this->channel('more', 'CONTROL')]);
+
+        $call = $connection->messages('call')[0]['call'];
+        $this->assertSame([null, 200], [$call['system'], strlen($call['from']['alias'])]);
+
+        // Browsers that connect later get all of it
+        $this->switchboard->addClient(new ConsoleClient(2, $later = new FakeConnection));
+        $this->assertCount(200, $later->messages('ready')[0]['instances'][0]['channels']);
+        $this->switchboard->setOnline('home', false);
+        $calls = $connection->messages('call');
+        $this->assertFalse(end($calls)['call']['active']);
+    }
+
+    public function test_calls_that_never_end_do_not_pile_up(): void
+    {
+        foreach (range(1, 600) as $key) {
+            $this->reportCall($key, 1000 + $key, 'call.started');
+        }
+
+        [, $connection] = $this->client([], allCalls: true);
+        $calls = $connection->messages('calls')[0]['calls'];
+        $this->assertSame([500, 1101, 1600], [count($calls), $calls[0]['to']['value'], $calls[499]['to']['value']]);
+    }
+
     private function completeCall(int $key, int $talkgroup, bool $encrypted = false): void
     {
         $this->reportCall($key, $talkgroup, 'call.started', ['encrypted' => $encrypted]);

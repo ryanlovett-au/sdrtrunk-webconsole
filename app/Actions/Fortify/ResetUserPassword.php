@@ -4,12 +4,15 @@ namespace App\Actions\Fortify;
 
 use App\Concerns\PasswordValidationRules;
 use App\Models\User;
+use App\Relay\RelayControl;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 
 class ResetUserPassword implements ResetsUserPasswords
 {
     use PasswordValidationRules;
+
+    public function __construct(private readonly RelayControl $relay) {}
 
     /**
      * Validate and reset the user's forgotten password.
@@ -28,5 +31,7 @@ class ResetUserPassword implements ResetsUserPasswords
             'activated_at' => $user->activated_at ?? now(),
             'email_verified_at' => $user->email_verified_at ?? now(),
         ])->save();
+
+        $this->relay->disconnectUser($user);
     }
 }

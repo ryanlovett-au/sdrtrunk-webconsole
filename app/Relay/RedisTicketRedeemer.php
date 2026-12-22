@@ -15,7 +15,6 @@ class RedisTicketRedeemer implements TicketRedeemer
     public function redeem(string $ticket): PromiseInterface
     {
         // Read and removed in one step, so a ticket can't be used twice
-        return $this->redis->__call('getdel', [$this->prefix.ConsoleTickets::key($ticket)])
-            ->then(fn (?string $userId): ?int => $userId === null ? null : (int) $userId);
+        return $this->redis->__call('getdel', [$this->prefix.ConsoleTickets::key($ticket)]);
     }
 }

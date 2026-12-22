@@ -2,10 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Relay\ConsoleAccess;
 use App\Relay\ConsoleServer;
 use App\Relay\RedisTicketRedeemer;
 use App\Relay\Relay;
 use App\Relay\RelayControl;
+use App\Sdrtrunk\GuardedConnector;
 use Clue\React\Redis\Client as RedisClient;
 use Clue\React\Redis\Factory as RedisFactory;
 use Illuminate\Console\Command;
@@ -24,13 +26,15 @@ class RunRelay extends Command
     /** Picks up changes even when a Redis message was missed */
     private const float RELOAD_INTERVAL = 60;
 
+    private const int MAX_ERRORS_PER_MINUTE = 20;
+
     public function handle(RelayControl $control): int
     {
         $loop = Loop::get();
         $log = fn (string $line) => $this->line('['.now()->toDateTimeString().'] '.$line);
         $relay = new Relay(
             $loop,
-            new Connector($loop, new SocketConnector(['timeout' => 10], $loop)),
+            new Connector($loop, new GuardedConnector(new SocketConnector(['timeout' => 10], $loop))),
             $log,
         );
         $console = new ConsoleServer(
@@ -38,6 +42,7 @@ class RunRelay extends Command
             config('relay.listen'),
             $relay->switchboard(),
             new RedisTicketRedeemer($this->redis($loop), config('database.redis.options.prefix', '')),
+            new ConsoleAccess,
             $this->origin(),
             $log,
         );
@@ -46,6 +51,9 @@ class RunRelay extends Command
 
         $reload();
         $loop->addPeriodicTimer(self::RELOAD_INTERVAL, $reload);
+        $loop->addPeriodicTimer(self::RELOAD_INTERVAL, fn () => $this->guard($console->checkAccess(...)));
+        // Closed connections of browsers are only freed by this
+        $loop->addPeriodicTimer(self::RELOAD_INTERVAL, gc_collect_cycles(...));
 
         $this->guard($control->beat(...));
         $loop->addPeriodicTimer(RelayControl::HEARTBEAT_INTERVAL, fn () => $this->guard($control->beat(...)));
@@ -69,9 +77,36 @@ class RunRelay extends Command
         ]);
 
         $this->info('Relay running. Press Ctrl+C to stop.');
-        $loop->run();
+        $this->runLoop($loop);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Runs the event loop until the relay is stopped. An error that nothing handled is reported and the loop goes on,
+     * because ending would disconnect every operator. When errors keep coming, the process manager gets to start the
+     * relay afresh.
+     */
+    private function runLoop(LoopInterface $loop): void
+    {
+        $errors = [];
+
+        while (true) {
+            try {
+                $loop->run();
+
+                return;
+            } catch (Throwable $e) {
+                $errors = [...array_filter($errors, fn (float $at): bool => $at > microtime(true) - 60), microtime(true)];
+
+                if (count($errors) > self::MAX_ERRORS_PER_MINUTE) {
+                    throw $e;
+                }
+
+                report($e);
+                $this->error($e->getMessage());
+            }
+        }
     }
 
     /**

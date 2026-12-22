@@ -3,6 +3,7 @@
 namespace App\Livewire\Settings;
 
 use App\Concerns\PasswordValidationRules;
+use App\Relay\RelayControl;
 use Exception;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
@@ -93,9 +94,9 @@ class Security extends Component
     }
 
     /**
-     * Update the password for the currently authenticated user.
+     * Update the password for the currently authenticated user, which signs them out everywhere else.
      */
-    public function updatePassword(): void
+    public function updatePassword(RelayControl $relay): void
     {
         try {
             $validated = $this->validate([
@@ -112,9 +113,11 @@ class Security extends Component
             'password' => $validated['password'],
         ]);
 
+        $relay->disconnectUser(Auth::user());
+
         $this->reset('current_password', 'password', 'password_confirmation');
 
-        Flux::toast(variant: 'success', text: __('Password updated.'));
+        Flux::toast(variant: 'success', text: __('Password updated. You have been signed out everywhere else.'));
     }
 
     /**
@@ -181,6 +184,11 @@ class Security extends Component
      */
     public function enable(EnableTwoFactorAuthentication $enableTwoFactorAuthentication): void
     {
+        // The secret of a second factor that is in use is never shown again
+        if (auth()->user()->hasEnabledTwoFactorAuthentication()) {
+            return;
+        }
+
         $enableTwoFactorAuthentication(auth()->user());
 
         if (! $this->requiresConfirmation) {

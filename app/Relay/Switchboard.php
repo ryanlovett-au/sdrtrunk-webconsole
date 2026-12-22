@@ -28,6 +28,11 @@ class Switchboard
     /** Ended calls that are kept for the activity log of a browser that connects later */
     public const int RECENT_CALLS = 200;
 
+    /** Of one sdrtrunk. More than it can follow, so when there are more, it doesn't report how they end. */
+    private const int MAX_ACTIVE_CALLS = 500;
+
+    private const int MAX_CHANNELS = 200;
+
     /** Audio can still arrive for a moment after a call was reported to have ended */
     private const int ENDED_CALLS = 20;
 
@@ -270,12 +275,16 @@ class Switchboard
         switch ($data['type'] ?? null) {
             case 'snapshot':
                 $statuses = array_filter($data['statuses'] ?? [], $this->isMainChannel(...));
-                $this->instances[$instanceId]['channels'] = array_combine(array_column($statuses, 'key'), array_map($this->channel(...), $statuses));
+                $this->instances[$instanceId]['channels'] = array_slice(array_combine(array_column($statuses, 'key'), array_map($this->channel(...), $statuses)), 0, self::MAX_CHANNELS, true);
                 $this->broadcastInstance($instanceId);
                 break;
 
             case 'channel.status':
                 $status = $data['status'];
+
+                if (! isset($this->instances[$instanceId]['channels'][$status['key']]) && count($this->instances[$instanceId]['channels']) >= self::MAX_CHANNELS) {
+                    break;
+                }
 
                 if ($this->isMainChannel($status) && ($this->instances[$instanceId]['channels'][$status['key']] ?? null) !== $this->channel($status)) {
                     $this->instances[$instanceId]['channels'][$status['key']] = $this->channel($status);
@@ -354,6 +363,16 @@ class Switchboard
     {
         if (! $call->isFromEvent() && ! isset($this->activeIds[$instanceId][$call->key])) {
             $this->replaceEncrypted($instanceId, $call);
+        }
+
+        if (! isset($this->activeIds[$instanceId][$call->key]) && count($this->activeIds[$instanceId] ?? []) >= self::MAX_ACTIVE_CALLS) {
+            $oldest = (int) array_key_first($this->activeIds[$instanceId]);
+
+            if (isset($this->encrypted[$instanceId][$oldest])) {
+                $this->forgetEncrypted($instanceId, $oldest);
+            }
+
+            $this->removeCall($instanceId, $oldest);
         }
 
         $id = $this->activeIds[$instanceId][$call->key] ??= $this->sharedCall($instanceId, $call) ?? ++$this->lastCallId;
@@ -727,13 +746,13 @@ class Switchboard
     private function channel(array $status): array
     {
         return [
-            'key' => $status['key'],
-            'name' => $status['channelName'] ?? null,
-            'system' => $status['system'] ?? null,
-            'site' => $status['site'] ?? null,
-            'frequency' => $status['frequency'] ?? null,
-            'decoder' => $status['decoder'] ?? null,
-            'state' => $status['state'] ?? null,
+            'key' => Call::text($status['key']),
+            'name' => Call::text($status['channelName'] ?? null),
+            'system' => Call::text($status['system'] ?? null),
+            'site' => Call::text($status['site'] ?? null),
+            'frequency' => is_int($status['frequency'] ?? null) ? $status['frequency'] : null,
+            'decoder' => Call::text($status['decoder'] ?? null),
+            'state' => Call::text($status['state'] ?? null),
         ];
     }
 

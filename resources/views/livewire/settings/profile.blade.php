@@ -24,6 +24,10 @@
                 @endif
             </div>
 
+            <div x-show="$wire.email.trim().toLowerCase() !== @js(strtolower(auth()->user()->email))" x-cloak>
+                <flux:input wire:model="current_password" :label="__('Current password')" :description="__('Needed to change your email address.')" type="password" autocomplete="current-password" viewable />
+            </div>
+
             <div class="flex items-center gap-4">
                 <flux:button variant="primary" type="submit">{{ __('Save') }}</flux:button>
             </div>

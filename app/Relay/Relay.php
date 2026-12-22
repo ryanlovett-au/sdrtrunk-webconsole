@@ -163,7 +163,7 @@ class Relay
         unset($this->connections[$id], $this->syncs[$id], $this->statuses[$id], $this->names[$id], $this->syncedAt[$id]);
         $this->switchboard->removeInstance($id);
 
-        RecordInstanceStatus::dispatch($id, InstanceStatus::Offline, null, $this->milliseconds());
+        $this->attempt(fn () => RecordInstanceStatus::dispatch($id, InstanceStatus::Offline, null, $this->milliseconds()));
     }
 
     /**
@@ -224,7 +224,7 @@ class Relay
      */
     private function encryptionLearned(string $talkgroupId, array $history): void
     {
-        RecordEncryptionHistory::dispatch($talkgroupId, $history['normally_encrypted'], $history['encrypted_streak'], $history['clear_streak'], $this->milliseconds());
+        $this->attempt(fn () => RecordEncryptionHistory::dispatch($talkgroupId, $history['normally_encrypted'], $history['encrypted_streak'], $history['clear_streak'], $this->milliseconds()));
     }
 
     private function audioWanted(bool $wanted): void
@@ -252,7 +252,7 @@ class Relay
 
         $this->statuses[$id] = [$status, $detail];
         ($this->log)(trim("{$name}: {$status->value}. {$detail}"));
-        RecordInstanceStatus::dispatch($id, $status, $detail, $this->milliseconds());
+        $this->attempt(fn () => RecordInstanceStatus::dispatch($id, $status, $detail, $this->milliseconds()));
 
         if ($status === InstanceStatus::Online) {
             // Aliases may have changed while the relay wasn't connected
@@ -264,8 +264,26 @@ class Relay
     {
         $this->syncs[$id] ??= $this->loop->addTimer(self::SYNC_DELAY, function () use ($id): void {
             unset($this->syncs[$id]);
-            SyncDirectory::dispatch($id);
+            $this->attempt(fn () => SyncDirectory::dispatch($id));
         });
+    }
+
+    /**
+     * Queues a job. That fails while Redis can't be reached, which must not end the relay.
+     *
+     * The job is queued when what dispatch() returns is let go of, so that has to happen in here.
+     *
+     * @param  Closure(): mixed  $dispatch
+     */
+    private function attempt(Closure $dispatch): void
+    {
+        try {
+            $pending = $dispatch();
+            unset($pending);
+        } catch (Throwable $e) {
+            report($e);
+            ($this->log)("A job could not be queued: {$e->getMessage()}");
+        }
     }
 
     private function milliseconds(): int

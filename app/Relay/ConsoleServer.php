@@ -38,6 +38,8 @@ class ConsoleServer
 
     public const int CLOSE_TOO_SLOW = 4408;
 
+    public const int CLOSE_TOO_MANY = 4429;
+
     private const int MAX_HEADER_BYTES = 16 * 1024;
 
     private const int MAX_MESSAGE_BYTES = 512 * 1024;
@@ -49,6 +51,8 @@ class ConsoleServer
 
     /** The event loop ends when it has 1,024 connections, which includes those to sdrtrunk and Redis */
     private const int MAX_CONNECTIONS = 800;
+
+    private const int MAX_CONNECTIONS_PER_USER = 20;
 
     private const int MAX_WAITING = 200;
 
@@ -97,6 +101,7 @@ class ConsoleServer
         string $address,
         private readonly Switchboard $switchboard,
         private readonly TicketRedeemer $tickets,
+        private readonly ConsoleAccess $access,
         private readonly string $origin,
         private readonly Closure $log,
     ) {
@@ -124,6 +129,27 @@ class ConsoleServer
     {
         foreach ($this->switchboard->clients() as $client) {
             if ($client->userId === $userId) {
+                $client->close(self::CLOSE_DISABLED, 'Disabled');
+            }
+        }
+    }
+
+    /**
+     * Ends the connections of users who were disabled or got a new password. Called now and then, in case the message
+     * that says so was missed.
+     */
+    public function checkAccess(): void
+    {
+        $clients = $this->switchboard->clients();
+
+        if ($clients === []) {
+            return;
+        }
+
+        $valid = $this->access->check(array_values(array_unique(array_map(fn (ConsoleClient $client): string => $client->grant, $clients))));
+
+        foreach ($clients as $client) {
+            if (! isset($valid[$client->grant])) {
                 $client->close(self::CLOSE_DISABLED, 'Disabled');
             }
         }
@@ -226,25 +252,34 @@ class ConsoleServer
             } elseif (! $authenticating) {
                 $authenticating = true;
 
-                $this->authenticate($data)->then(function (?int $userId) use ($connection, $timeout, &$client): void {
+                $this->authenticate($data)->then(function (?string $grant) use ($connection, $timeout, &$client): void {
                     $this->loop->cancelTimer($timeout);
 
                     if (! $connection->isWritable()) {
                         return;
                     }
 
-                    if ($userId === null) {
+                    // The user can have been disabled since the ticket was issued
+                    $userId = $grant === null ? null : $this->access->check([$grant])[$grant] ?? null;
+
+                    if ($grant === null || $userId === null) {
                         $this->reject($connection);
 
                         return;
                     }
 
+                    if (count(array_filter($this->switchboard->clients(), fn (ConsoleClient $client): bool => $client->userId === $userId)) >= self::MAX_CONNECTIONS_PER_USER) {
+                        $this->reject($connection, self::CLOSE_TOO_MANY, 'Too many consoles');
+
+                        return;
+                    }
+
                     unset($this->waiting[spl_object_id($connection)]);
-                    $client = new ConsoleClient($userId, $connection);
+                    $client = new ConsoleClient($userId, $connection, $grant);
                     $this->lastHeard[spl_object_id($client)] = $this->now();
                     $this->switchboard->addClient($client);
                     ($this->log)("User {$userId} connected.");
-                }, function (Throwable $e) use ($connection): void {
+                })->catch(function (Throwable $e) use ($connection): void {
                     ($this->log)('A ticket could not be checked: '.$e->getMessage());
                     $this->reject($connection);
                 });
@@ -298,7 +333,7 @@ class ConsoleServer
 
     /**
      * @param  array<string, mixed>  $data
-     * @return PromiseInterface<int|null>
+     * @return PromiseInterface<string|null>
      */
     private function authenticate(array $data): PromiseInterface
     {
@@ -353,9 +388,9 @@ class ConsoleServer
     /**
      * Closes a WebSocket that didn't bring a valid ticket.
      */
-    private function reject(ConnectionInterface $connection): void
+    private function reject(ConnectionInterface $connection, int $code = self::CLOSE_UNAUTHORIZED, string $reason = 'Unauthorized'): void
     {
-        $this->end($connection, (new Frame(pack('n', self::CLOSE_UNAUTHORIZED).'Unauthorized', true, Frame::OP_CLOSE))->getContents());
+        $this->end($connection, (new Frame(pack('n', $code).$reason, true, Frame::OP_CLOSE))->getContents());
     }
 
     /**

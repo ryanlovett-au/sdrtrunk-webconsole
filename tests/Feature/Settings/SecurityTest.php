@@ -4,8 +4,10 @@ namespace Tests\Feature\Settings;
 
 use App\Livewire\Settings\Security;
 use App\Models\User;
+use App\Relay\RelayControl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Testing\TestResponse;
 use Laravel\Fortify\Features;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -128,5 +130,64 @@ class SecurityTest extends TestCase
             ->call('updatePassword');
 
         $response->assertHasErrors(['current_password']);
+    }
+
+    public function test_a_new_password_ends_other_sessions_and_consoles(): void
+    {
+        $user = User::factory()->create();
+        $this->mock(RelayControl::class)->shouldReceive('disconnectUser')->twice()->withArgs(fn (User $changed): bool => $changed->is($user));
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])->assertSessionHasNoErrors();
+        $this->get(route('dashboard'))->assertOk();
+        $other = session()->all();
+        $replay = function () use ($other): TestResponse {
+            $this->app->make('auth')->forgetGuards();
+
+            return $this->flushSession()->withSession($other)->get(route('dashboard'));
+        };
+        $replay()->assertOk();
+
+        Livewire::test(Security::class)
+            ->set('current_password', 'password')
+            ->set('password', 'new-password')
+            ->set('password_confirmation', 'new-password')
+            ->call('updatePassword')
+            ->assertHasNoErrors();
+
+        // This is what the other browser of the user does next
+        $replay()->assertRedirect(route('login'));
+        $this->assertGuest();
+
+        $this->post(route('password.update'), [
+            'token' => app('auth.password')->broker()->createToken($user->refresh()),
+            'email' => $user->email,
+            'password' => 'newer-password',
+            'password_confirmation' => 'newer-password',
+        ])->assertSessionHasNoErrors();
+    }
+
+    public function test_the_actions_of_the_page_need_the_password_too(): void
+    {
+        $attacker = User::factory()->create();
+        $victim = User::factory()->create(['two_factor_secret' => encrypt('the-secret'), 'two_factor_recovery_codes' => encrypt('["code"]'), 'two_factor_confirmed_at' => now()]);
+
+        $page = $this->actingAs($attacker)->withSession(['auth.password_confirmed_at' => time()])->get(route('security.edit'))->assertOk()->getContent();
+        preg_match('/wire:snapshot="([^"]*settings\.security[^"]*)"/', (string) $page, $match);
+        $snapshot = html_entity_decode($match[1] ?? $this->fail('The page has no component'));
+        $call = fn (string $method): TestResponse => $this->withHeader('X-Livewire', '1')->postJson(app('livewire')->getUpdateUri(), ['components' => [
+            ['snapshot' => $snapshot, 'updates' => (object) [], 'calls' => [['path' => '', 'method' => $method, 'params' => []]]],
+        ]]);
+
+        // Another browser, where the password wasn't confirmed
+        $this->flushSession()->actingAs($victim);
+        $call('enable')->assertStatus(423);
+        $call('disable')->assertStatus(423);
+        $this->assertTrue($victim->refresh()->hasEnabledTwoFactorAuthentication());
+
+        // With the password the action works, but the secret is never shown again
+        $this->withSession(['auth.password_confirmed_at' => time()]);
+        $this->assertStringNotContainsString('the-secret', (string) $call('enable')->assertOk()->getContent());
+        $call('disable')->assertOk();
+        $this->assertFalse($victim->refresh()->hasEnabledTwoFactorAuthentication());
     }
 }

@@ -24,6 +24,12 @@ class LiveConnection
     /** Close code sdrtrunk uses when the token is no longer valid */
     private const int CLOSE_UNAUTHORIZED = 4001;
 
+    /** For connecting and sdrtrunk's answer to the upgrade together */
+    private const float CONNECT_TIMEOUT = 20;
+
+    /** Far more than the longest message of sdrtrunk. Decoded, it can take sixty times the memory. */
+    private const int MAX_TEXT_BYTES = 512 * 1024;
+
     private const float PING_INTERVAL = 30;
 
     private const float SILENCE_LIMIT = 90;
@@ -113,9 +119,20 @@ class LiveConnection
     {
         $this->retryTimer = null;
 
-        ($this->connector)($this->socketUrl(), [], ['Authorization' => 'Bearer '.$this->token])->then(
-            $this->opened(...),
-            function (Throwable $error): void {
+        // The last connection refers to itself, so PHP would keep it for a while with all that it had not read yet
+        gc_collect_cycles();
+
+        $connecting = ($this->connector)($this->socketUrl(), [], ['Authorization' => 'Bearer '.$this->token]);
+        $timeout = $this->loop->addTimer(self::CONNECT_TIMEOUT, fn () => $connecting->cancel());
+
+        $connecting->then(
+            function (WebSocket $socket) use ($timeout): void {
+                $this->loop->cancelTimer($timeout);
+                $this->opened($socket);
+            },
+            function (Throwable $error) use ($timeout): void {
+                $this->loop->cancelTimer($timeout);
+
                 if (! $this->stopped) {
                     $this->failed($this->explain($error));
                 }
@@ -137,7 +154,14 @@ class LiveConnection
 
         $socket->on('message', function (MessageInterface $message): void {
             $this->lastHeard = $this->now();
-            $this->received($message);
+
+            try {
+                $this->received($message);
+            } catch (Throwable $e) {
+                // Nothing that one sdrtrunk sends may end the relay
+                report($e);
+                $this->drop(__('sdrtrunk sent something that was not understood.'));
+            }
         });
 
         // sdrtrunk also pings; the client library answers those itself
@@ -187,6 +211,12 @@ class LiveConnection
             return;
         }
 
+        if ($message->getPayloadLength() > self::MAX_TEXT_BYTES) {
+            $this->drop(__('sdrtrunk sent something that was not understood.'));
+
+            return;
+        }
+
         $envelope = json_decode((string) $message, true);
 
         if (! is_array($envelope)) {
@@ -225,8 +255,6 @@ class LiveConnection
     {
         $this->cancelTimers();
 
-        ($this->onStatus)($error->tokenRefused ? InstanceStatus::Rejected : InstanceStatus::Offline, $error->getMessage());
-
         if ($error->tokenRefused) {
             $delay = self::RETRY_REJECTED;
         } else {
@@ -234,7 +262,9 @@ class LiveConnection
             $this->retryDelay = min($this->retryDelay * 2, self::RETRY_MAX);
         }
 
+        // Before the status is reported, so that it tries again whatever comes of that
         $this->retryTimer = $this->loop->addTimer($delay, $this->connect(...));
+        ($this->onStatus)($error->tokenRefused ? InstanceStatus::Rejected : InstanceStatus::Offline, $error->getMessage());
     }
 
     /**

@@ -11,6 +11,16 @@ readonly class Call
         'CALL_ENCRYPTED', 'CALL_GROUP_ENCRYPTED', 'CALL_PATCH_GROUP_ENCRYPTED', 'CALL_INTERCONNECT_ENCRYPTED', 'CALL_UNIT_TO_UNIT_ENCRYPTED',
     ];
 
+    /** Longer texts are cut off. They are kept for the activity log, and go to every browser. */
+    private const int MAX_TEXT = 200;
+
+    private const int MAX_PATCHED = 100;
+
+    /** The end of the year 9999 and a day, in milliseconds. A radio machine can send anything. */
+    private const int MAX_TIME = 253_402_300_799_999;
+
+    private const int MAX_DURATION = 86_400_000;
+
     private const array VOICE_EVENTS = ['CALL', 'CALL_GROUP', 'CALL_PATCH_GROUP', 'CALL_INTERCONNECT', 'CALL_UNIT_TO_UNIT'];
 
     /**
@@ -94,29 +104,37 @@ readonly class Call
             key: (int) $data['callKey'],
             active: ($data['state'] ?? null) === 'ACTIVE',
             type: (string) ($data['type'] ?? 'UNKNOWN'),
-            startedAt: (int) ($data['startMs'] ?? 0),
-            duration: (int) ($data['durationMs'] ?? 0),
-            protocol: $data['protocol'] ?? null,
-            system: $data['system'] ?? null,
-            site: $data['site'] ?? null,
-            channel: $data['channel'] ?? null,
+            startedAt: max(0, min((int) ($data['startMs'] ?? 0), self::MAX_TIME)),
+            duration: max(0, min((int) ($data['durationMs'] ?? 0), self::MAX_DURATION)),
+            protocol: self::text($data['protocol'] ?? null),
+            system: self::text($data['system'] ?? null),
+            site: self::text($data['site'] ?? null),
+            channel: self::text($data['channel'] ?? null),
             frequency: $data['frequency'] ?? null,
             timeslot: (int) ($data['timeslot'] ?? 0),
-            aliasList: $data['aliasList'] ?? null,
+            aliasList: self::text($data['aliasList'] ?? null),
             toTalkgroup: in_array($to['form'] ?? null, ['TALKGROUP', 'PATCH_GROUP'], true),
             toValue: $to['value'] ?? null,
-            toLabel: $to['formatted'] ?? null,
-            toAlias: $to['alias'] ?? null,
-            toFullyQualified: $to['fullyQualified'] ?? null,
+            toLabel: self::text($to['formatted'] ?? null),
+            toAlias: self::text($to['alias'] ?? null),
+            toFullyQualified: self::text($to['fullyQualified'] ?? null),
             fromValue: $from['value'] ?? null,
-            fromLabel: $from['formatted'] ?? null,
-            fromAlias: $from['alias'] ?? null,
-            talkerAlias: $data['talkerAlias'] ?? null,
+            fromLabel: self::text($from['formatted'] ?? null),
+            fromAlias: self::text($from['alias'] ?? null),
+            talkerAlias: self::text($data['talkerAlias'] ?? null),
             patched: array_values(array_map(
-                fn (array $talkgroup): array => ['value' => (int) $talkgroup['value'], 'fullyQualified' => $talkgroup['fullyQualified'] ?? null],
-                $patched,
+                fn (array $talkgroup): array => ['value' => (int) $talkgroup['value'], 'fullyQualified' => self::text($talkgroup['fullyQualified'] ?? null)],
+                array_slice($patched, 0, self::MAX_PATCHED),
             )),
             encrypted: (bool) ($data['encrypted'] ?? false),
         );
+    }
+
+    /**
+     * A text of sdrtrunk to show. Anything that isn't one is left out.
+     */
+    public static function text(mixed $value): ?string
+    {
+        return is_scalar($value) ? mb_substr((string) $value, 0, self::MAX_TEXT) : null;
     }
 }

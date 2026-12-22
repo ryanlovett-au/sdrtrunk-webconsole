@@ -7,6 +7,7 @@ use App\Models\Instance;
 use App\Models\Talkgroup;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -124,6 +125,21 @@ class ConsoleLayoutTest extends TestCase
             'no column' => [['groups' => [['column' => null] + $group]], 'groups.0.column'],
             'cards that are no list' => [['groups' => [['cards' => 'x'] + $group]], 'groups.0.cards'],
         ];
+    }
+
+    public function test_a_layout_with_a_huge_number_of_cards_is_refused(): void
+    {
+        $cards = array_fill(0, 4000, 'not-a-talkgroup');
+        $group = fn (string $id): array => ['id' => $id, 'name' => 'Group', 'column' => 0, 'cards' => $cards];
+
+        $this->save([$group('a'), $group('b'), $group('c')])->assertUnprocessable()->assertJsonValidationErrors('groups');
+
+        // Only what can be a talkgroup is looked up, in parts
+        $ids = array_map(fn (): string => (string) Str::uuid(), range(1, 2500));
+        DB::enableQueryLog();
+        $this->save([['cards' => [...array_slice($cards, 0, 2000), ...$ids, $this->fire->id]] + $group('a')])->assertCreated();
+        $this->assertSame([1000, 1000, 501], array_values(array_map(fn (array $query): int => count($query['bindings']), array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains($query['query'], 'from "talkgroups" where "talkgroups"."id" in') && count($query['bindings']) > 1))));
+        $this->assertSame([$this->fire->id], ConsoleLayout::sole()->groups[0]['cards']);
     }
 
     public function test_settings_are_kept_in_the_account_and_cleaned_up(): void

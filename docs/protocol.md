@@ -134,5 +134,6 @@ that hasn't kept up with what it is sent for 30 seconds.
 |---|---|---|
 | 1001 | The relay is restarting | connects again |
 | 4401 | No valid ticket | connects again with a new one |
-| 4403 | The user was disabled | reloads, which leads to the login page |
+| 4403 | The user was disabled or has a new password | reloads, which leads to the login page unless its session still counts |
 | 4408 | The browser didn't keep up | connects again |
+| 4429 | The user already has 20 consoles open | connects again |

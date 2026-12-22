@@ -20,13 +20,13 @@ class ConsoleTickets
     {
         $ticket = Str::random(48);
 
-        Redis::setex(self::key($ticket), self::LIFETIME, $user->id);
+        Redis::setex(self::key($ticket), self::LIFETIME, ConsoleAccess::grant($user));
 
         return $ticket;
     }
 
     /**
-     * Where a ticket's user id is kept, before Laravel's Redis prefix. Only a hash of the ticket is stored.
+     * Where a ticket's grant is kept, before Laravel's Redis prefix. Only a hash of the ticket is stored.
      */
     public static function key(string $ticket): string
     {

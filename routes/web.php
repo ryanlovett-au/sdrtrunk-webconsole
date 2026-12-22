@@ -21,10 +21,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::controller(ConsoleLayoutController::class)->prefix('console')->name('console.')->group(function () {
         Route::get('layout', 'show')->name('layout');
         Route::get('talkgroups', 'talkgroups')->name('talkgroups');
-        Route::post('layouts', 'store')->name('layouts.store');
-        Route::put('layouts/{id}', 'update')->name('layouts.update');
-        Route::delete('layouts/{id}', 'destroy')->name('layouts.destroy');
-        Route::patch('settings', 'settings')->name('settings');
+        // Counted apart from the tickets, which a console needs to connect again
+        Route::middleware('throttle:120,1,console-settings')->group(function () {
+            Route::post('layouts', 'store')->name('layouts.store');
+            Route::put('layouts/{id}', 'update')->name('layouts.update');
+            Route::delete('layouts/{id}', 'destroy')->name('layouts.destroy');
+            Route::patch('settings', 'settings')->name('settings');
+        });
     });
     Route::post('console/ticket', [ConsoleController::class, 'ticket'])->middleware('throttle:60,1')->name('console.ticket');
 });

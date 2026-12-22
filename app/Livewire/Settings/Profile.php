@@ -2,10 +2,15 @@
 
 namespace App\Livewire\Settings;
 
+use App\Concerns\PasswordValidationRules;
 use App\Concerns\ProfileValidationRules;
+use App\Notifications\EmailAddressChanged;
 use Flux\Flux;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -13,11 +18,14 @@ use Livewire\Component;
 #[Title('Profile settings')]
 class Profile extends Component
 {
-    use ProfileValidationRules;
+    use PasswordValidationRules, ProfileValidationRules;
 
     public string $name = '';
 
     public string $email = '';
+
+    /** Only asked for when the email address changes */
+    public string $current_password = '';
 
     /**
      * Mount the component.
@@ -30,6 +38,8 @@ class Profile extends Component
 
     /**
      * Update the profile information for the currently authenticated user.
+     *
+     * Whoever has the email address can reset the password, so changing it takes the password.
      */
     public function updateProfileInformation(): void
     {
@@ -37,15 +47,42 @@ class Profile extends Component
 
         $validated = $this->validate($this->profileRules($user->id));
 
-        $user->fill($validated);
+        $oldEmail = $user->email;
 
-        if ($user->isDirty('email')) {
+        if ($validated['email'] !== $oldEmail) {
+            $this->checkPassword();
             $user->email_verified_at = null;
         }
 
-        $user->save();
+        $user->fill($validated)->save();
+
+        if ($user->wasChanged('email')) {
+            Notification::route('mail', $oldEmail)->notify(new EmailAddressChanged);
+        }
 
         Flux::toast(variant: 'success', text: __('Profile updated.'));
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function checkPassword(): void
+    {
+        $key = 'change-email:'.Auth::id();
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw ValidationException::withMessages(['current_password' => __('Too many attempts. Try again in a minute.')]);
+        }
+
+        RateLimiter::hit($key);
+
+        try {
+            $this->validate(['current_password' => $this->currentPasswordRules()]);
+        } finally {
+            $this->reset('current_password');
+        }
+
+        RateLimiter::clear($key);
     }
 
     /**

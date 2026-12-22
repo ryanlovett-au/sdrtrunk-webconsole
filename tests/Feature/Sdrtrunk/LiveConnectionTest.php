@@ -3,13 +3,19 @@
 namespace Tests\Feature\Sdrtrunk;
 
 use App\Enums\InstanceStatus;
+use App\Sdrtrunk\GuardedConnector;
 use App\Sdrtrunk\LiveConnection;
 use App\Sdrtrunk\Simulator;
 use Closure;
+use PHPUnit\Framework\Attributes\TestWith;
 use Ratchet\Client\Connector;
+use Ratchet\RFC6455\Messaging\Frame;
 use React\EventLoop\Loop;
 use React\EventLoop\LoopInterface;
 use React\EventLoop\StreamSelectLoop;
+use React\Socket\ConnectionInterface;
+use React\Socket\Connector as SocketConnector;
+use React\Socket\SocketServer;
 use Tests\TestCase;
 
 /**
@@ -123,13 +129,42 @@ class LiveConnectionTest extends TestCase
     }
 
     /**
+     * @param  string  $answer  to the request for a WebSocket
+     */
+    #[TestWith(["SSH-2.0-x\r\n\r\n"])]
+    #[TestWith(["HTTP/1.1 999 x\r\n\r\n"])]
+    #[TestWith([null, '{"op":"error","status":500,"title":[]}'])]
+    #[TestWith([null, '{"op":"data","topic":[],"data":{}}'])]
+    #[TestWith([null, "\x88\x01x"])]
+    #[TestWith([null, 'long'])]
+    public function test_a_server_that_sends_nonsense_only_loses_its_own_connection(?string $answer, string $message = ''): void
+    {
+        $server = new SocketServer('127.0.0.1:0', [], $this->loop);
+        $server->on('connection', fn (ConnectionInterface $connection) => $connection->once('data', function (string $request) use ($connection, $answer, $message): void {
+            preg_match('/Sec-WebSocket-Key: (\S+)/i', $request, $key);
+            $accept = base64_encode(sha1(($key[1] ?? '').'258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
+            $frame = match (true) {
+                $message === 'long' => (new Frame('"'.str_repeat('x', 3_000_000).'"', true, Frame::OP_TEXT))->getContents(),
+                str_starts_with($message, '{') => (new Frame($message, true, Frame::OP_TEXT))->getContents(),
+                default => $message,
+            };
+            $connection->write($answer ?? "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {$accept}\r\n\r\n{$frame}");
+        }));
+
+        $connection = $this->connect(['calls'], url: str_replace('tcp', 'http', (string) $server->getAddress()));
+        $this->runUntil(fn (): bool => in_array(InstanceStatus::Offline, array_column($this->statuses, 0), true));
+        $connection->stop();
+        $server->close();
+    }
+
+    /**
      * @param  list<string>  $topics
      */
     private function connect(array $topics, string $token = Simulator::TOKEN, ?string $url = null): LiveConnection
     {
         $connection = new LiveConnection(
             $this->loop,
-            new Connector($this->loop),
+            new Connector($this->loop, new GuardedConnector(new SocketConnector([], $this->loop))),
             $url ?? $this->simulator->url(),
             $token,
             array_fill_keys($topics, []),

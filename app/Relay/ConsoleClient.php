@@ -24,7 +24,10 @@ class ConsoleClient
 
     private ?float $blockedSince = null;
 
-    public function __construct(public readonly int $userId, private readonly ConnectionInterface $connection)
+    /**
+     * @param  string  $grant  what lets the user use the console, see {@see ConsoleAccess}
+     */
+    public function __construct(public readonly int $userId, private readonly ConnectionInterface $connection, public readonly string $grant = '')
     {
         $connection->on('drain', fn () => $this->blockedSince = null);
     }

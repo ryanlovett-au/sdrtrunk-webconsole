@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Relay;
 
+use App\Relay\ConsoleAccess;
 use App\Relay\ConsoleServer;
 use App\Relay\Switchboard;
 use App\Relay\TicketRedeemer;
@@ -34,6 +35,9 @@ class ConsoleServerTest extends TestCase
 
     private ConsoleServer $server;
 
+    /** @var array<string, int> who may use the console, by grant */
+    private array $users = ['7:old' => 7, '8:old' => 8];
+
     /** @var list<array<string, mixed>> */
     private array $messages = [];
 
@@ -54,19 +58,37 @@ class ConsoleServerTest extends TestCase
 
         $tickets = new class implements TicketRedeemer
         {
-            /** @var array<string, int> */
-            private array $tickets = ['good' => 7];
+            /** @var array<string, string> */
+            private array $tickets = ['good' => '7:old', 'revoked' => '9:old'];
 
             public function redeem(string $ticket): PromiseInterface
             {
-                $userId = $this->tickets[$ticket] ?? null;
+                // For as many consoles as needed
+                if (str_starts_with($ticket, 'many')) {
+                    return resolve('8:old');
+                }
+
+                $grant = $this->tickets[$ticket] ?? null;
                 unset($this->tickets[$ticket]);
 
-                return resolve($userId);
+                return resolve($grant);
             }
         };
 
-        $this->server = new ConsoleServer($this->loop, '127.0.0.1:0', $this->switchboard, $tickets, self::ORIGIN, fn (string $line) => null);
+        $access = new class($this->users) extends ConsoleAccess
+        {
+            /**
+             * @param  array<string, int>  $users
+             */
+            public function __construct(private array &$users) {}
+
+            public function check(array $grants): array
+            {
+                return array_intersect_key($this->users, array_flip($grants));
+            }
+        };
+
+        $this->server = new ConsoleServer($this->loop, '127.0.0.1:0', $this->switchboard, $tickets, $access, self::ORIGIN, fn (string $line) => null);
     }
 
     protected function tearDown(): void
@@ -157,6 +179,45 @@ class ConsoleServerTest extends TestCase
         $this->runUntil(fn (): bool => $this->closeCode !== null);
         $this->assertSame(ConsoleServer::CLOSE_DISABLED, $this->closeCode);
         $this->assertSame([], $this->switchboard->clients());
+    }
+
+    public function test_a_ticket_of_a_user_who_was_disabled_since_is_refused(): void
+    {
+        $this->connect(['type' => 'auth', 'ticket' => 'revoked']);
+        $this->runUntil(fn (): bool => $this->closeCode !== null);
+
+        $this->assertSame(ConsoleServer::CLOSE_UNAUTHORIZED, $this->closeCode);
+        $this->assertSame([], $this->switchboard->clients());
+    }
+
+    public function test_users_who_lost_access_are_disconnected_when_it_is_checked(): void
+    {
+        $this->connect(['type' => 'auth', 'ticket' => 'good']);
+        $this->runUntil(fn (): bool => $this->messages !== []);
+
+        $this->server->checkAccess();
+        $this->assertNull($this->closeCode);
+
+        // The user has a new password
+        $this->users = ['7:new' => 7];
+        $this->server->checkAccess();
+        $this->runUntil(fn (): bool => $this->closeCode !== null);
+        $this->assertSame(ConsoleServer::CLOSE_DISABLED, $this->closeCode);
+    }
+
+    public function test_one_user_can_only_have_so_many_consoles(): void
+    {
+        $auth = $this->frame('{"type":"auth","ticket":"many"}', Frame::OP_TEXT);
+        array_map(fn (int $i): object => $this->rawConnect($auth, "192.0.2.{$i}"), range(1, 20));
+        $this->runUntil(fn (): bool => count($this->switchboard->clients()) === 20);
+
+        $this->connect(['type' => 'auth', 'ticket' => 'many']);
+        $this->runUntil(fn (): bool => $this->closeCode !== null);
+        $this->assertSame(ConsoleServer::CLOSE_TOO_MANY, $this->closeCode);
+
+        $this->connect(['type' => 'auth', 'ticket' => 'good']);
+        $this->runUntil(fn (): bool => $this->messages !== []);
+        $this->assertCount(21, $this->switchboard->clients());
     }
 
     public function test_a_connection_that_sends_too_much_before_it_signs_in_is_dropped(): void
