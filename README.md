@@ -107,6 +107,15 @@ The app runs on an ordinary Laravel host: nginx, PHP-FPM, MySQL and Redis, with 
 supervisor. [docs/deployment.md](docs/deployment.md) covers the environment, the deploy script, nginx for the relay's
 WebSocket, and the private link to sdrtrunk.
 
+## License
+
+Copyright (C) 2026 Ryan Lovett.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
 ## Credits
 
 The logo and icons (`public/favicon.ico`, `public/favicon-32.png`, `public/apple-touch-icon.png` and
