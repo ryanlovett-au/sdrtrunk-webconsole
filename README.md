@@ -11,7 +11,7 @@ and encodes each call's audio as Opus. A relay process passes the calls and audi
 
 ## Features
 
-**For operators**
+### For operators
 
 - A card for each talkgroup with its state (receiving, hang time, encrypted), who is talking, and recent talkers.
 - Volume, mute and left / both / right speaker for each card, and for a whole group at once.
@@ -20,12 +20,26 @@ and encodes each call's audio as Opus. A relay process passes the calls and audi
 - An activity log of the calls on the console, or of all traffic.
 - The channels sdrtrunk is running, and whether they have a signal.
 - Layouts of their own, made by dragging groups and talkgroups around. Settings are kept in the account, so they
-  follow the operator to another computer. Phones keep their own settings, shared by all of the operator's phones,
-  and show a compact view.
+  follow the operator to another computer.
 
 ![The layout editor](docs/images/layout-editor.jpg)
 
-**For admins**
+### On a phone
+
+<img src="docs/images/phone.jpg" alt="The console on a phone" width="300" align="right">
+
+The console works on a phone too, as a compact view for listening:
+
+- One chip for each sdrtrunk with a single status dot, instead of every channel.
+- A layout picker. Layouts are edited on a computer.
+- Settings of their own. All of an operator's phones share one set and all of their computers another, so card
+  volumes, sides, mutes and collapsed groups can differ between the two. A phone starts with the computers' settings.
+- The sound asks to keep playing when the screen locks. On an iPhone that needs iOS 17.5 or later, and it pauses other
+  apps' audio while the console plays.
+
+<br clear="right">
+
+### For admins
 
 - Users, invited by email, with the admin or operator role. Passkeys and two-factor authentication are built in.
 - The sdrtrunk installations to listen to, with a connection test and live status.
@@ -78,7 +92,7 @@ More detail is in [docs/design.md](docs/design.md) (architecture and decisions),
   **Never open sdrtrunk's web server to the internet.**
 - **Server:** PHP 8.4, MySQL 8 and Redis 6.2 or newer, served over HTTPS (browsers only allow the audio features the
   console needs on secure pages). Node is only needed to build the assets.
-- **Browsers:** a current Chrome, Edge, Firefox or Safari.
+- **Browsers:** a current Chrome, Edge, Firefox or Safari, on a computer or a phone.
 
 ## Quick start
 
