@@ -203,6 +203,31 @@ export class Sheet {
         return this.view.indexOf(row);
     }
 
+    /**
+     * Adds rows and changes others in one step, as an import does.
+     *
+     * @param updates  values by column, for rows by key
+     */
+    importRows(added: Partial<Record<Column, string>>[], updates: { key: string; values: Partial<Record<Column, string>> }[]): void {
+        const rows = added.map((values) => {
+            const row = this.newRow(null);
+
+            for (const [column, value] of Object.entries(values) as [Column, string][]) {
+                row[column] = tidy(column, value);
+            }
+
+            return row;
+        });
+
+        const cells = updates.flatMap(({ key, values }): [SheetRow, Column, string][] => {
+            const row = this.rows.find((candidate) => candidate.key === key);
+
+            return row ? (Object.entries(values) as [Column, string][]).map(([column, value]) => [row, column, value]) : [];
+        });
+
+        this.apply({ cells: this.cellChanges(cells), deleted: [], added: rows });
+    }
+
     /** Marks the rows to be deleted on saving, or takes them back when they all are already. */
     toggleDeleted(range: Range): void {
         const rows = this.view.slice(range.top, range.bottom + 1);

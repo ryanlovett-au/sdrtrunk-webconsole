@@ -1,5 +1,6 @@
+import { type Action, DEFAULT_OPTIONS, newRows, type Options, type PlannedRow, parseRadioReference, plan, type Talkgroup } from './radioreference';
 import { type Range, type Result, Sheet, type SheetRow } from './sheet';
-import { CHOICES, COLUMNS, type Column, LABELS, type Row } from './values';
+import { CHOICES, COLUMNS, type Column, LABELS, PROTOCOLS, type Row } from './values';
 
 /** The Livewire component of the page, see App\Livewire\Admin\Talkgroups */
 interface Wire {
@@ -19,6 +20,22 @@ const ROW_HEIGHT = 32;
 const OVERSCAN = 10;
 
 const PAGE_ROWS = 20;
+
+const ACTIONS: Record<Action, string> = {
+    add: 'Add',
+    update: 'Update',
+    duplicate: 'Skip',
+    unchanged: 'No change',
+    encrypted: 'Skip',
+    invalid: 'Skip',
+};
+
+/** Flux's modals, see https://fluxui.dev/components/modal */
+interface Flux {
+    modal(name: string): { show(): void; close(): void };
+}
+
+const IMPORT_MODAL = 'radioreference-import';
 
 /**
  * The talkgroup editor: a spreadsheet of sdrtrunk's aliases. Selecting, keyboard and clipboard work as in a
@@ -44,8 +61,14 @@ export function talkgroupEditor(wire: Wire) {
         dragging: false,
         scrollTop: 0,
         height: 600,
+        protocols: PROTOCOLS,
+        actions: ACTIONS,
+        /** A RadioReference table that is being imported */
+        importText: '',
+        importOptions: { ...DEFAULT_OPTIONS } as Options,
         $refs: {} as { grid: HTMLElement; input?: HTMLInputElement },
         $nextTick: undefined as unknown as (callback: () => void) => void,
+        $flux: undefined as unknown as Flux,
 
         async init() {
             await this.load();
@@ -398,10 +421,85 @@ export function talkgroupEditor(wire: Wire) {
                 return;
             }
 
-            const pasted = this.sheet.paste(event.clipboardData?.getData('text/plain') ?? '', this.range());
+            const text = event.clipboardData?.getData('text/plain') ?? '';
+            event.preventDefault();
+
+            // A table copied from RadioReference is imported rather than pasted as it is
+            if (parseRadioReference(text).length > 0) {
+                this.openImport(text);
+
+                return;
+            }
+
+            const pasted = this.sheet.paste(text, this.range());
             this.anchor = { row: pasted.top, column: pasted.left };
             this.focus = { row: pasted.bottom, column: pasted.right };
-            event.preventDefault();
+        },
+
+        /*
+         * Importing a RadioReference talkgroup table
+         */
+
+        openImport(text = '') {
+            this.commit();
+            this.importText = text;
+            this.importOptions = { ...this.importOptions, list: this.importOptions.list || this.mainList() };
+            this.$flux.modal(IMPORT_MODAL).show();
+        },
+
+        /** The alias list that most aliases are in */
+        mainList(): string {
+            const counts = new Map<string, number>();
+            this.sheet.rows.forEach((row) => counts.set(row.list, (counts.get(row.list) ?? 0) + 1));
+
+            return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+        },
+
+        lists(): string[] {
+            return [...new Set(this.sheet.rows.map((row) => row.list).filter((list) => list !== ''))].sort();
+        },
+
+        importTalkgroups(): Talkgroup[] {
+            return parseRadioReference(this.importText);
+        },
+
+        importPlan(): PlannedRow[] {
+            return plan(this.importTalkgroups(), this.sheet.rows, this.importOptions);
+        },
+
+        importSummary(): string {
+            const planned = this.importPlan();
+            const count = (actions: Action[]): number => planned.filter((row) => actions.includes(row.action)).length;
+            const parts = [`${count(['add'])} to add`, `${count(['update'])} to update`, `${count(['duplicate', 'unchanged', 'encrypted', 'invalid'])} skipped`];
+
+            return planned.length === 0 ? '' : parts.join(', ');
+        },
+
+        canImport(): boolean {
+            return this.importOptions.list.trim() !== '' && this.importPlan().some((row) => row.action === 'add' || row.action === 'update');
+        },
+
+        applyImport() {
+            if (!this.canImport()) {
+                return;
+            }
+
+            const planned = this.importPlan();
+            const added = newRows(planned, this.importOptions);
+            const updates = planned
+                .filter((row) => row.action === 'update' && row.existing !== null)
+                .map((row) => ({ key: row.existing as string, values: { name: row.name, group: row.group } }));
+            const before = this.sheet.rows.length;
+
+            this.sheet.importRows(added, updates);
+            this.$flux.modal(IMPORT_MODAL).close();
+            this.message = `Imported ${added.length + updates.length} talkgroups. Check them, then save.`;
+
+            if (added.length > 0) {
+                this.select({ row: this.sheet.view.indexOf(this.sheet.rows[before]), column: COLUMNS.indexOf('name') });
+            }
+
+            this.$refs.grid.focus({ preventScroll: true });
         },
 
         clear() {

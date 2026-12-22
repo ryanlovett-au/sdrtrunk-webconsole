@@ -316,7 +316,13 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
   changed, with the version it was read at, so that edits made elsewhere aren't undone; what sdrtrunk refuses is
   explained on its row. Identifiers without a column (radio ids, other kinds of talkgroup) and alias actions are kept.
   Rows are read from sdrtrunk whenever the page opens, and only the rows in sight are drawn, so long playlists stay
-  quick. Not yet: pasting a RadioReference talkgroup table.
+  quick.
+- **Importing from RadioReference:** a talkgroup table copied from RadioReference.com, pasted into the sheet or into
+  the import dialog, is read as the desktop console reads it (header rows, category headings, or rows recognised by
+  decimal, hex and mode) and previewed: alias list, protocol, name from the description or alpha tag, group from the
+  tag or category, existing talkgroups skipped or updated, encrypted ones (E) imported, imported as Do not monitor or
+  skipped. The result goes into the sheet as one step that undo takes back, and to sdrtrunk on Save. The tag becomes
+  the alias group, which is also the console group of the standard layout.
 - **Standard layout:** everyone starts with the same one: a card for every talkgroup, grouped by the alias
   groups in sdrtrunk. The groups of an imported desktop console come first. Each operator can collapse groups, which then list only their busy talkgroups, as the desktop console does.
 - **Layout editor:** on the console page itself, while calls go on. It shows the columns as the console does: they wrap the same

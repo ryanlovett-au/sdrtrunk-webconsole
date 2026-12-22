@@ -33,6 +33,7 @@
             <template x-if="writable">
                 <div class="flex flex-wrap items-center gap-2">
                     <flux:button size="sm" icon="plus" @click="addRow()">{{ __('Add row') }}</flux:button>
+                    <flux:button size="sm" icon="clipboard-document-list" @click="openImport()">{{ __('Import from RadioReference') }}</flux:button>
                     <flux:button size="sm" icon="trash" @click="toggleDeleted()" x-bind:disabled="selectedRows() === 0"><span x-text="deleteLabel()"></span></flux:button>
                     <flux:button size="sm" icon="arrow-uturn-left" @click="undo()" x-bind:disabled="! sheet.canUndo" :aria-label="__('Undo')" :tooltip="__('Undo')" />
                     <flux:button size="sm" icon="arrow-uturn-right" @click="redo()" x-bind:disabled="! sheet.canRedo" :aria-label="__('Redo')" :tooltip="__('Redo')" />
@@ -119,8 +120,114 @@
         </div>
 
         <flux:text size="sm" x-show="writable">
-            {{ __('Type to replace a cell, Enter or double-click to edit it, Delete to clear. Copy and paste work with Excel and Google Sheets; pasting past the last row adds rows. Ctrl+D fills down, Ctrl+Z undoes, Ctrl+S saves.') }}
+            {{ __('Type to replace a cell, Enter or double-click to edit it, Delete to clear. Copy and paste work with Excel and Google Sheets; pasting past the last row adds rows, and pasting a RadioReference talkgroup table imports it. Ctrl+D fills down, Ctrl+Z undoes, Ctrl+S saves.') }}
         </flux:text>
+
+        <flux:modal name="radioreference-import" class="w-full max-w-4xl" :dismissible="false" :escapable="false">
+            <div class="space-y-5">
+                <div>
+                    <flux:heading size="lg">{{ __('Import from RadioReference') }}</flux:heading>
+                    <flux:text class="mt-2">{{ __('On the system’s page at RadioReference.com, select a talkgroup table (or several, with their headings), copy it and paste it here. The talkgroups are added to the sheet, where you can check them before saving.') }}</flux:text>
+                </div>
+
+                <flux:textarea rows="4" x-model="importText" :placeholder="__('Paste the talkgroup table here')" :aria-label="__('RadioReference talkgroup table')" class="font-mono text-xs" />
+
+                <div class="grid gap-4 sm:grid-cols-3">
+                    <flux:field>
+                        <flux:label>{{ __('Alias list') }}</flux:label>
+                        <flux:input x-model="importOptions.list" list="talkgroup-lists" />
+                    </flux:field>
+                    <flux:field>
+                        <flux:label>{{ __('Protocol') }}</flux:label>
+                        <flux:select x-model="importOptions.protocol">
+                            <template x-for="(label, name) in protocols" :key="name">
+                                <option :value="name" x-text="label" :selected="name === importOptions.protocol"></option>
+                            </template>
+                        </flux:select>
+                    </flux:field>
+                    <flux:field>
+                        <flux:label>{{ __('Name from') }}</flux:label>
+                        <flux:select x-model="importOptions.name">
+                            <option value="description">{{ __('Description') }}</option>
+                            <option value="alphaTag">{{ __('Alpha tag') }}</option>
+                        </flux:select>
+                    </flux:field>
+                    <flux:field>
+                        <flux:label>{{ __('Group from') }}</flux:label>
+                        <flux:select x-model="importOptions.group">
+                            <option value="tag">{{ __('Tag') }}</option>
+                            <option value="category">{{ __('Category') }}</option>
+                            <option value="none">{{ __('No group') }}</option>
+                        </flux:select>
+                    </flux:field>
+                    <flux:field>
+                        <flux:label>{{ __('Talkgroups already in the list') }}</flux:label>
+                        <flux:select x-model="importOptions.existing">
+                            <option value="skip">{{ __('Skip') }}</option>
+                            <option value="update">{{ __('Update name and group') }}</option>
+                        </flux:select>
+                    </flux:field>
+                    <flux:field>
+                        <flux:label>{{ __('Encrypted talkgroups') }}</flux:label>
+                        <flux:select x-model="importOptions.encrypted">
+                            <option value="import">{{ __('Import') }}</option>
+                            <option value="doNotMonitor">{{ __('Import as Do not monitor') }}</option>
+                            <option value="skip">{{ __('Skip') }}</option>
+                        </flux:select>
+                    </flux:field>
+                </div>
+
+                <template x-if="importText.trim() !== '' && importTalkgroups().length === 0">
+                    <flux:callout variant="warning" icon="exclamation-triangle" :heading="__('No talkgroups found')" :text="__('Copy the table from RadioReference with its heading row (DEC, HEX, Mode, Alpha Tag…).')" />
+                </template>
+
+                <template x-if="importTalkgroups().length > 0">
+                    <div class="max-h-72 overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+                        <table class="w-full text-sm">
+                            <thead class="sticky top-0 bg-zinc-100 text-left dark:bg-zinc-800">
+                                <tr>
+                                    <th class="px-3 py-1.5 font-medium">{{ __('Talkgroup') }}</th>
+                                    <th class="px-3 py-1.5 font-medium">{{ __('Mode') }}</th>
+                                    <th class="px-3 py-1.5 font-medium">{{ __('Name') }}</th>
+                                    <th class="px-3 py-1.5 font-medium">{{ __('Group') }}</th>
+                                    <th class="px-3 py-1.5 font-medium">{{ __('Result') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="row in importPlan()" :key="row.source.line">
+                                    <tr class="border-t border-zinc-100 dark:border-zinc-800" :class="row.action === 'add' || row.action === 'update' ? '' : 'text-zinc-400 dark:text-zinc-500'">
+                                        <td class="px-3 py-1 tabular-nums" x-text="row.source.talkgroup"></td>
+                                        <td class="px-3 py-1" x-text="row.source.modeText"></td>
+                                        <td class="px-3 py-1" x-text="row.name"></td>
+                                        <td class="px-3 py-1" x-text="row.group"></td>
+                                        <td class="px-3 py-1">
+                                            <span class="font-medium" x-text="actions[row.action]"></span>
+                                            <span x-show="row.note" x-text="'· ' + row.note"></span>
+                                            <span x-show="row.doNotMonitor">· {{ __('Do not monitor') }}</span>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </template>
+
+                <div class="flex items-center gap-3">
+                    <flux:text size="sm" x-text="importSummary()"></flux:text>
+                    <flux:spacer />
+                    <flux:modal.close>
+                        <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button variant="primary" @click="applyImport()" x-bind:disabled="! canImport()">{{ __('Add to the sheet') }}</flux:button>
+                </div>
+            </div>
+        </flux:modal>
+
+        <datalist id="talkgroup-lists">
+            <template x-for="list in lists()" :key="list">
+                <option :value="list"></option>
+            </template>
+        </datalist>
 
         <template x-for="(values, column) in choices" :key="column">
             <datalist :id="'talkgroup-choices-' + column">
