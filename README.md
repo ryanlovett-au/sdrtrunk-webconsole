@@ -34,3 +34,10 @@ php artisan queue:work
 
 Then add an sdrtrunk under **Administration → sdrtrunk** with the address `http://127.0.0.1:8091` and the token
 `simulator`. A real sdrtrunk needs a build with the web API, which is newer than version 1.1.0.
+
+## Credits
+
+The logo and icons (`public/favicon.ico`, `public/favicon-32.png`, `public/apple-touch-icon.png` and
+`public/images/sdrtrunk-icon-*.png`) are sdrtrunk's, by Dennis Sheirer, taken from
+[sdrtrunk](https://github.com/DSheirer/sdrtrunk) (`src/main/resources/images/sdrtrunk`), which is licensed under the
+GNU General Public License v3.0. This project is not part of sdrtrunk.
