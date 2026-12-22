@@ -32,12 +32,13 @@
     </div>
 
     <div class="console-editor-body">
-        <div class="console-editor-columns" data-drag-columns>
+        <div class="console-editor-columns" data-editor-columns>
             <template x-for="column in editor.columns" :key="column.id">
                 <div class="console-editor-column" :data-column="column.id" :style="`--column-width: ${column.width}`">
-                    <div class="console-editor-column-bar" data-drag-handle="column" title="{{ __('Drag to move the column') }}">
-                        <span class="console-grip" aria-hidden="true">⠿</span>
-                        <span x-text="column.width === 1 ? @js(__('1 card wide')) : column.width + ' ' + @js(__('cards wide'))"></span>
+                    {{-- Only its width: groups are what is dragged --}}
+                    <div class="console-editor-column-bar">
+                        <span class="console-secondary">{{ __('Column width') }}</span>
+                        <strong x-text="column.width === 1 ? @js(__('1 card')) : column.width + ' ' + @js(__('cards'))"></strong>
                         <button type="button" class="console-small-button" @click="editor.widen(column, -1)" :disabled="column.width === 1" aria-label="{{ __('Narrower') }}" title="{{ __('Narrower') }}">−</button>
                         <button type="button" class="console-small-button" @click="editor.widen(column, 1)" :disabled="column.width === 6" aria-label="{{ __('Wider') }}" title="{{ __('Wider') }}">+</button>
                         <button type="button" class="console-small-button" x-show="column.groups.length === 0" @click="editor.removeColumn(column.id)" aria-label="{{ __('Remove the empty column') }}" title="{{ __('Remove the empty column') }}">×</button>

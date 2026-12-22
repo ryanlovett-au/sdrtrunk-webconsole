@@ -1,7 +1,7 @@
 /**
  * Card colours, as in sdrtrunk's desktop console (ConsoleCardColors). A card's colour says what is happening on it:
- * orange for a call in the clear, purple for an encrypted one. Every text colour keeps a contrast of at least 4.5:1
- * on its card.
+ * orange for a call in the clear, purple for an encrypted one. Talkgroups have colours of their own only in the
+ * activity log. Every text colour keeps a contrast of at least 4.5:1 on its background.
  */
 export type CardState = 'idle' | 'active' | 'encrypted' | 'hang' | 'hang-encrypted';
 
@@ -66,6 +66,9 @@ const DARK: Palette = {
 /** A call in the clear */
 const RECEIVE = 0xff9447;
 
+/** Talkgroup colours in the activity log, for talkgroups without a colour of their own in sdrtrunk */
+const DEFAULTS = [0xff9447, 0x6cb4ff, 0x3fd6a6, 0xf5d547, 0xd9a8ff, 0x8edb6b, 0xffbf5e, 0x9ccbff];
+
 const MINIMUM_CONTRAST = 4.5;
 
 const cache = new Map<string, Paint>();
@@ -82,16 +85,14 @@ export function paint(state: Look, dark: boolean): Paint {
     return result;
 }
 
-/** A readable version of the talkgroup's own colour, for its name in the activity log. None when it has no colour. */
-export function ink(color: string | null, dark: boolean): string | null {
+/**
+ * A readable version of the talkgroup's colour, for its name in the activity log: its own colour in sdrtrunk, or one
+ * picked for it by the key.
+ */
+export function ink(color: string | null, key: string, dark: boolean): string {
     // sdrtrunk stores no colour as black
     const own = color ? parse(color) : 0;
-
-    if (own <= 0) {
-        return null;
-    }
-
-    const base = lightenFor(own, (dark ? DARK : LIGHT).activeSecondary);
+    const base = lightenFor(own > 0 ? own : DEFAULTS[hash(key) % DEFAULTS.length], (dark ? DARK : LIGHT).activeSecondary);
 
     return hex(dark ? lightenFor(base, DARK.logBackground) : darken(base));
 }
@@ -185,6 +186,16 @@ function luminance(color: number): number {
     };
 
     return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0);
+}
+
+function hash(text: string): number {
+    let result = 0;
+
+    for (const character of text) {
+        result = (result * 31 + character.charCodeAt(0)) >>> 0;
+    }
+
+    return result;
 }
 
 function hex(color: number): string {

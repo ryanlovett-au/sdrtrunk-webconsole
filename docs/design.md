@@ -338,7 +338,7 @@ still needs no change to sdrtrunk, but it needs a token that can edit the playli
   play a generated FM recording as a tuner, which produces real calls and real Opus audio.
 - **Pest** for the Laravel app and relay message handling (handlers tested with fake connections).
 - **Vitest** for the parts of the console page that don't need a browser: what a call does to the cards and the log,
-  the audio mixer, and that text stays readable on the cards in every state and on every talkgroup colour in the log. `npm test` also checks the types.
+  the audio mixer, and that text stays readable on the cards in every state and for every talkgroup colour in the log. `npm test` also checks the types.
 - **Pest browser tests** for the console page: connect, subscribe, receive a simulated call, card lights up. To be
   added with the layout editor in phase 4.
 - **End to end:** a stock sdrtrunk nightly build with its own data folder, playing a recording into a local relay.

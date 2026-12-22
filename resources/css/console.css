@@ -551,10 +551,58 @@
     color: var(--console-selected-text);
 }
 
+/* Light, so that a screen full of cards isn't dominated by their sliders. --value is the volume, from 0% to 100%. */
 .console-card-volume {
+    --slider-fill: color-mix(in srgb, var(--card-text) 42%, var(--card-fill));
+    --slider-empty: color-mix(in srgb, var(--card-text) 14%, var(--card-fill));
+
     flex: 1;
     min-width: 0;
-    accent-color: var(--card-text);
+    height: 20px;
+    background: transparent;
+    appearance: none;
+    cursor: pointer;
+}
+
+.console-card-volume::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--slider-fill) var(--value, 100%), var(--slider-empty) var(--value, 100%));
+}
+
+.console-card-volume::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--slider-empty);
+}
+
+.console-card-volume::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--slider-fill);
+}
+
+.console-card-volume::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--slider-fill);
+    border-radius: 50%;
+    background: var(--card-fill);
+    appearance: none;
+}
+
+.console-card-volume::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--slider-fill);
+    border-radius: 50%;
+    background: var(--card-fill);
+}
+
+.console-card-volume:focus-visible {
+    outline: 2px solid var(--card-text);
+    outline-offset: 2px;
 }
 
 .console-card-percent {
@@ -718,12 +766,12 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    cursor: grab;
+    font-size: 13px;
+    white-space: nowrap;
 }
 
-.console-editor-column-bar span:nth-child(2) {
+.console-editor-column-bar strong {
     flex: 1;
-    white-space: nowrap;
 }
 
 .console-small-button {

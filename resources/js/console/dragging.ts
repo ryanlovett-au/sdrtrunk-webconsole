@@ -7,7 +7,6 @@ export const UNUSED = 'unused';
 
 /** What can be dragged: the attribute of the lists, that of the items in them, and what a drop does. */
 const KINDS = [
-    { list: 'dragColumns', item: 'column', drop: (editor: LayoutEditor, id: string, _: string, before: string | null) => editor.moveColumn(id, before) },
     {
         list: 'dragCards',
         item: 'card',
@@ -21,7 +20,7 @@ const attribute = (name: string) => `data-${name.replace(/[A-Z]/g, (letter) => `
 /**
  * Lets columns, groups and talkgroups be dragged, by mouse or touch. The page draws the lists with these attributes:
  *
- * - data-drag-columns with data-column items, dragged by their data-drag-handle
+ * - data-editor-columns with data-column items, which aren't dragged: groups are
  * - data-drag-groups="column id" with data-group items, dragged by their title bar (see dragGroups)
  * - data-drag-cards="group id" with data-card items
  *
@@ -226,7 +225,7 @@ function dragGroups(root: HTMLElement, editor: () => LayoutEditor | null, droppe
 
     /** Near the top or bottom of the columns, they scroll */
     const scrollNear = (y: number) => {
-        const scroller = root.querySelector('[data-drag-columns]') as HTMLElement;
+        const scroller = root.querySelector('[data-editor-columns]') as HTMLElement;
         const { top, bottom } = scroller.getBoundingClientRect();
 
         if (y < top + 60) {

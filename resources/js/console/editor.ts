@@ -97,11 +97,6 @@ export class LayoutEditor {
         this.columns = this.columns.filter((column) => column.id !== id || column.groups.length > 0);
     }
 
-    /** Puts a column in front of another one, or last. */
-    moveColumn(id: string, before: string | null): void {
-        this.columns = moved(this.columns, id, before);
-    }
-
     widen(column: DraftColumn, by: 1 | -1): void {
         column.width = Math.max(1, Math.min(MAX_WIDTH, column.width + by));
     }
@@ -257,19 +252,6 @@ export function spread(groups: DraftGroup[], room: number): DraftColumn[] {
 
 function newColumn(width: number, groups: DraftGroup[] = []): DraftColumn {
     return { id: crypto.randomUUID(), width, groups };
-}
-
-function moved<T extends { id: string }>(items: T[], id: string, before: string | null): T[] {
-    const item = items.find((candidate) => candidate.id === id);
-
-    if (!item || id === before) {
-        return items;
-    }
-
-    const others = items.filter((candidate) => candidate.id !== id);
-    others.splice(indexOrEnd(others, before), 0, item);
-
-    return others;
 }
 
 function indexOrEnd(items: { id: string }[], id: string | null): number {

@@ -85,12 +85,11 @@ describe('LayoutEditor', () => {
         editor.moveGroup('1', NEW_COLUMN);
         expect(columns()).toEqual(['2:2', '1:', '1:1']);
 
-        editor.moveColumn(editor.columns[2].id, first.id);
         editor.widen(editor.columns[0], 1);
         editor.widen(editor.columns[1], 1);
         editor.removeColumn(first.id);
         editor.removeColumn(second.id);
-        expect(columns()).toEqual(['2:1', '3:2']);
+        expect(columns()).toEqual(['3:2', '1:1']);
     });
 
     it('moves a group with the arrow keys', () => {

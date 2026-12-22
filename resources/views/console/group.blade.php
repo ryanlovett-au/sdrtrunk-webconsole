@@ -33,7 +33,7 @@
                         <button type="button" @click="setPan(card, 'both')" :aria-pressed="settingsOf(card).pan === 'both'" title="{{ __('Both speakers') }}" aria-label="{{ __('Both') }}">B</button>
                         <button type="button" @click="setPan(card, 'right')" :aria-pressed="settingsOf(card).pan === 'right'" title="{{ __('Right speaker') }}" aria-label="{{ __('Right') }}">R</button>
                     </div>
-                    <input type="range" class="console-card-volume" min="0" max="1" step="0.05" :value="settingsOf(card).volume" @input="change(card, { volume: $event.target.valueAsNumber })" :aria-label="@js(__('Volume of')) + ' ' + card.talkgroup.name">
+                    <input type="range" class="console-card-volume" min="0" max="1" step="0.05" :value="settingsOf(card).volume" :style="`--value: ${settingsOf(card).volume * 100}%`" @input="change(card, { volume: $event.target.valueAsNumber })" :aria-label="@js(__('Volume of')) + ' ' + card.talkgroup.name">
                     <span class="console-card-percent console-mono" x-text="Math.round(settingsOf(card).volume * 100)"></span>
                 </div>
             </article>

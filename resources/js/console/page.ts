@@ -418,7 +418,7 @@ export function radioConsole(config: ConsoleConfig) {
             this.editor = new LayoutEditor(this.layout, talkgroups, 'My layout', this.columns);
             this.$nextTick(() => {
                 const root = this.$root.querySelector('[data-editor]') as HTMLElement;
-                const columns = root.querySelector('[data-drag-columns]') as HTMLElement;
+                const columns = root.querySelector('[data-editor-columns]') as HTMLElement;
 
                 dragging = enableDragging(root, () => this.editor);
                 // The columns wrap as on the console, which has the whole width: --scale is the share they get
@@ -595,9 +595,9 @@ export function radioConsole(config: ConsoleConfig) {
         channelLabel: (channel: Channel): string => CHANNEL_LABELS[channelState(channel)],
 
         logStyle(call: Call): string {
-            const color = ink(this.board.cardOf(call)?.talkgroup.color ?? null, this.dark);
+            const card = this.board.cardOf(call);
 
-            return color ? `color: ${color}` : '';
+            return card ? `color: ${ink(card.talkgroup.color, card.talkgroup.id, this.dark)}` : '';
         },
 
         logTime: (call: Call): string => new Date(call.started_at).toLocaleTimeString([], { hour12: false }),

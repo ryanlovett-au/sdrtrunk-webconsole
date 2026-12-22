@@ -13,8 +13,8 @@ describe('card colours', () => {
             expect(contrast(parse(fill), parse(secondary)), `${state} secondary`).toBeGreaterThanOrEqual(4.5);
         }
 
-        for (const color of COLORS.slice(3)) {
-            expect(contrast(parse(ink(color, dark) as string), dark ? 0x11161d : 0xffffff), `${color} ink`).toBeGreaterThanOrEqual(4.5);
+        for (const color of COLORS) {
+            expect(contrast(parse(ink(color, 'key', dark)), dark ? 0x11161d : 0xffffff), `${color} ink`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -24,9 +24,10 @@ describe('card colours', () => {
         expect(paint('active', false)).not.toEqual(paint('encrypted', false));
     });
 
-    it('colours the log only for talkgroups with a colour of their own', () => {
-        expect(ink(null, false)).toBeNull();
-        expect(ink('#000000', false)).toBeNull();
-        expect(ink('#0066cc', false)).not.toBeNull();
+    it('colours each talkgroup in the log, with its own colour or a fixed one', () => {
+        expect(ink(null, 'a', false)).toBe(ink('#000000', 'a', false));
+        expect(ink(null, 'a', false)).toBe(ink(null, 'a', false));
+        expect(ink(null, 'a', false)).not.toBe(ink(null, 'b', false));
+        expect(ink('#0066cc', 'a', false)).toBe(ink('#0066cc', 'b', false));
     });
 });
