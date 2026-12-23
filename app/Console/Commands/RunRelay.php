@@ -52,8 +52,8 @@ class RunRelay extends Command
         $reload();
         $loop->addPeriodicTimer(self::RELOAD_INTERVAL, $reload);
         $loop->addPeriodicTimer(self::RELOAD_INTERVAL, fn () => $this->guard($console->checkAccess(...)));
-        // Closed connections of browsers are only freed by this
-        $loop->addPeriodicTimer(self::RELOAD_INTERVAL, gc_collect_cycles(...));
+        // Closed connections of browsers are only freed by this. The loop passes the timer, which PHP's own functions refuse.
+        $loop->addPeriodicTimer(self::RELOAD_INTERVAL, fn () => gc_collect_cycles());
 
         $this->guard($control->beat(...));
         $loop->addPeriodicTimer(RelayControl::HEARTBEAT_INTERVAL, fn () => $this->guard($control->beat(...)));
