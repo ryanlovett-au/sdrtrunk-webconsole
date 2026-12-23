@@ -4,7 +4,9 @@
  */
 
 .talkgroup-sheet {
-    --sheet-columns: 3rem 9rem 9rem minmax(12rem, 1.5fr) 7.5rem 9rem 7.5rem 7rem 8rem 5rem minmax(8rem, 1fr);
+    --sheet-columns: 3rem 9rem 9rem minmax(17rem, 1.5fr) 7.5rem 9rem 7.5rem 7rem 8rem 5rem minmax(8rem, 1fr);
+    /* The least all columns take together. Not max-content: each row would get its own width, from the text in it */
+    --sheet-width: 90rem;
     --sheet-border: var(--color-zinc-200);
     --sheet-head: var(--color-zinc-100);
     --sheet-bg: var(--color-white);
@@ -46,8 +48,8 @@
 .talkgroup-sheet-row {
     display: grid;
     grid-template-columns: var(--sheet-columns);
-    width: max-content;
-    min-width: 100%;
+    width: 100%;
+    min-width: var(--sheet-width);
     height: 32px;
 }
 
